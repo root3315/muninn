@@ -831,6 +831,14 @@ body { font-size: var(--text-base); line-height: 1.5; }
 .gate-card__facts dd { margin: 0; font-size: var(--text-xs); color: var(--color-ink); text-align: end; min-inline-size: 0; overflow-wrap: anywhere; }
 /* A short value stays on one line; a sentence (the loading note) wraps inside the card. */
 .gate-card__facts dt { flex: none; }
+/* The archive's line: its words, and under them a thin bar of how far along. */
+.gate-card__facts .gate-card__live { flex-wrap: wrap; row-gap: var(--space-3xs); }
+.gate-card__bar {
+  flex: 1 0 100%; block-size: 2px; border-radius: 1px;
+  background: linear-gradient(90deg, var(--color-accent) calc(var(--p, 0) * 100%), var(--color-rule, rgb(255 255 255 / 0.12)) 0);
+  transition: background var(--dur-short) var(--ease-out);
+}
+.gate-card__live[data-done] .gate-card__bar { opacity: 0.5; }
 
 .gate-card__go {
   appearance: none; cursor: pointer; border: 0;
