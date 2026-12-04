@@ -385,13 +385,16 @@ void main() {
   outColour = vec4(vCol * a, 0.0);
 }`;
 
-// The ultracool dwarfs (cloud.js): every dot one size on the screen whatever
-// its distance, so the cloud's depth is read as it turns, not from sizes.
-// A hard core, a little whitened, in a soft halo of the class's colour: added, as
-// starlight is, so where they crowd they brighten.
-const DWARF_VS = `#version 300 es
+// Layers of dots, each drawn whole: the ultracool dwarfs (cloud.js), the
+// small bodies SPHEREx saw, the galaxies. Every dot one size on the screen
+// whatever its distance (times its own `aSize`, 1 where a layer has none),
+// so a cloud's depth is read as it turns, not from sizes. A hard core, a
+// little whitened, in a soft halo of its colour: added, as starlight is, so
+// where they crowd they brighten.
+const DOTS_VS = `#version 300 es
 in vec3 aPos;
 in vec4 aCol;
+in float aSize;
 uniform vec3 uEye;
 uniform vec3 uR;
 uniform vec3 uU;
@@ -399,7 +402,7 @@ uniform vec3 uF;
 uniform vec2 uFocal;
 uniform float uSize;
 uniform float uGain;
-// Nearer than this, parsecs, a dot is left out: the dwarf the camera has come
+// Nearer than this, parsecs, a dot is left out: a dwarf the camera has come
 // to is drawn as a sphere, from exact coordinates, and its point would sit
 // beside it.
 uniform float uClear;
@@ -413,13 +416,11 @@ void main() {
     return;
   }
   gl_Position = vec4(dot(rel, uR) / z * uFocal.x, dot(rel, uU) / z * uFocal.y, 0.0, 1.0);
-  gl_PointSize = uSize;
+  gl_PointSize = uSize * aSize;
   vCol = vec4(aCol.rgb, aCol.a * uGain);
 }`;
 
-const DWARF_CLEAR_PC = 1e-3;
-
-const DWARF_FS = `#version 300 es
+const DOTS_FS = `#version 300 es
 precision mediump float;
 in vec4 vCol;
 out vec4 outColour;
@@ -430,7 +431,11 @@ void main() {
   float core = 1.0 - smoothstep(0.14, 0.24, r2);
   float halo = exp(-r2 * 4.0) * 0.55;
   vec3 c = mix(vCol.rgb, vec3(1.0), 0.15) * core + vCol.rgb * halo;
-  outColour = vec4(c * vCol.a, 0.0);
+  // Its own cover as well as its light: where the survey's sky shows through
+  // the canvas, a dot with none would be composited as light with no
+  // coverage, and burn white.
+  vec3 lit = c * vCol.a;
+  outColour = vec4(lit, min(1.0, max(lit.r, max(lit.g, lit.b))));
 }`;
 
 function compile(gl, vs, fs, attributes = []) {
@@ -475,8 +480,9 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
   const nearProg = compile(gl, SKY_VS, NEAR_FS);
   const galaxyProg = compile(gl, GALAXY_VS, GALAXY_FS, ['aPos', 'aCol']);
   let galaxy = null;
-  const dwarfProg = compile(gl, DWARF_VS, DWARF_FS, ['aPos', 'aCol']);
-  let dwarfs = null;
+  const dotsProg = compile(gl, DOTS_VS, DOTS_FS, ['aPos', 'aCol', 'aSize']);
+  /** The dots' layers by name: { vao, count }. */
+  const dots = new Map();
   const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
 
   const vao = gl.createVertexArray();
@@ -584,18 +590,23 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       galaxy = { vao, count: pos.length / 3 };
     },
 
-    /** The dwarfs' points, { pos, col }: three numbers a dot for its place, four for its colour and brightness. */
-    setDwarfs({ pos, col }) {
+    /**
+     * A layer of dots, by name, uploaded once: { pos, col, size }, three
+     * numbers a dot for its place, four for its colour and brightness, and
+     * optionally one for its size against the layer's.
+     */
+    setDots(name, { pos, col, size = null }) {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
-      for (const [i, data, size] of [[0, pos, 3], [1, col, 4]]) {
+      for (const [i, data, n] of [[0, pos, 3], [1, col, 4], [2, size, 1]]) {
+        if (!data) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, size, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0);
       }
       gl.bindVertexArray(null);
-      dwarfs = { vao, count: pos.length / 3 };
+      dots.set(name, { vao, count: pos.length / 3, sized: Boolean(size) });
     },
 
     setLiveLines(data, ink, name = 'system') {
@@ -643,7 +654,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
      * anywhere else. starDim, 0 to 1, quiets the catalogue's stars further,
      * behind the dwarfs' cloud.
      */
-    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1, dwarfPx = 0, dwarfGain = 0, starDim = 0 }) {
+    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1, dotLayers = [], starDim = 0 }) {
       const { w, h, dpr } = fit();
       const fy = 1 / Math.tan((fov * Math.PI) / 360);
       const focal = [fy * (h / w), fy];
@@ -685,20 +696,25 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
         gl.drawArrays(gl.POINTS, 0, galaxy.count);
       }
 
-      if (dwarfs && dwarfGain > 0.001) {
+      // Each layer of dots: { name, px (its dots' size, CSS pixels), gain, clear (parsecs) }.
+      for (const { name, px, gain, clear = 0 } of dotLayers) {
+        const layer = dots.get(name);
+        if (!layer || gain <= 0.001) continue;
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE);
-        gl.useProgram(dwarfProg.program);
-        gl.uniform3fv(dwarfProg.u.Eye, eye);
-        gl.uniform3fv(dwarfProg.u.R, R);
-        gl.uniform3fv(dwarfProg.u.U, U);
-        gl.uniform3fv(dwarfProg.u.F, F);
-        gl.uniform2fv(dwarfProg.u.Focal, focal);
-        gl.uniform1f(dwarfProg.u.Size, dwarfPx * dpr);
-        gl.uniform1f(dwarfProg.u.Gain, dwarfGain);
-        gl.uniform1f(dwarfProg.u.Clear, DWARF_CLEAR_PC);
-        gl.bindVertexArray(dwarfs.vao);
-        gl.drawArrays(gl.POINTS, 0, dwarfs.count);
+        gl.useProgram(dotsProg.program);
+        gl.uniform3fv(dotsProg.u.Eye, eye);
+        gl.uniform3fv(dotsProg.u.R, R);
+        gl.uniform3fv(dotsProg.u.U, U);
+        gl.uniform3fv(dotsProg.u.F, F);
+        gl.uniform2fv(dotsProg.u.Focal, focal);
+        gl.uniform1f(dotsProg.u.Size, px * dpr);
+        gl.uniform1f(dotsProg.u.Gain, gain);
+        gl.uniform1f(dotsProg.u.Clear, clear);
+        gl.bindVertexArray(layer.vao);
+        // A layer with no sizes of its own: every dot the layer's size.
+        if (!layer.sized) gl.vertexAttrib1f(2, 1);
+        gl.drawArrays(gl.POINTS, 0, layer.count);
       }
 
       gl.enable(gl.BLEND);
