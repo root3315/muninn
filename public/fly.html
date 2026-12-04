@@ -106,8 +106,23 @@
   <!-- What the 4.6 µm view is, while it is on: an estimate, said where it is seen. -->
   <p class="fly-note" id="read-note" hidden></p>
 
-  <!-- Two rows: where to go; then what to show, the clock and where you are. -->
+  <!-- Out among the model's points: where the Sun and the centre are, how far a thousand light years is. -->
+  <div class="fly-labels fly-gal" id="gal-labels" hidden>
+    <span class="fly-gal__tag fly-gal__tag--sun" id="gal-sun"><span data-i18n="fly.youHere"></span></span>
+    <span class="fly-gal__tag" id="gal-centre" data-i18n="fly.galCentreTag"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-0" data-i18n="fly.ring10"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-1" data-i18n="fly.ring100"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-2" data-i18n="fly.ring1k"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-3" data-i18n="fly.ring10k"></span>
+  </div>
+  <p class="fly-note fly-gal__note" id="gal-note" hidden data-i18n="fly.galModel"></p>
+
+  <!-- Three rows: how far out to stand; where to go; then what to show, the clock and where you are. -->
   <section class="as-dock fly-dock" id="dock">
+    <div class="as-dock__row fly-dock__row">
+      <span class="as-wave__name fly-dock__to" data-i18n="fly.scale"></span>
+      <div class="as-bands fly-scale" id="scales" role="group" data-i18n-label="fly.scale"></div>
+    </div>
     <div class="as-dock__row fly-dock__row">
       <span class="as-wave__name fly-dock__to" data-i18n="fly.to"></span>
       <div class="as-bands fly-dest" id="dest"></div>

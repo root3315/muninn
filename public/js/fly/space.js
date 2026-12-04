@@ -349,6 +349,42 @@ uniform vec4 uInk;
 out vec4 outColour;
 void main() { outColour = uInk; }`;
 
+// The Milky Way model (galaxy.js) seen from outside: soft points, added.
+// Drawn only once the camera is far enough out for it to mean anything.
+const GALAXY_VS = `#version 300 es
+in vec3 aPos;
+in vec3 aCol;
+uniform vec3 uEye;
+uniform vec3 uR;
+uniform vec3 uU;
+uniform vec3 uF;
+uniform vec2 uFocal;
+uniform float uPx;
+uniform float uGain;
+out vec3 vCol;
+void main() {
+  vec3 rel = aPos - uEye;
+  float z = dot(rel, uF);
+  if (z <= 1.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  gl_Position = vec4(dot(rel, uR) / z * uFocal.x, dot(rel, uU) / z * uFocal.y, 0.0, 1.0);
+  gl_PointSize = 2.2 * uPx;
+  vCol = aCol * uGain;
+}`;
+
+const GALAXY_FS = `#version 300 es
+precision mediump float;
+in vec3 vCol;
+out vec4 outColour;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float a = max(0.0, 1.0 - d * d);
+  outColour = vec4(vCol * a, 0.0);
+}`;
+
 function compile(gl, vs, fs, attributes = []) {
   const program = gl.createProgram();
   attributes.forEach((name, i) => gl.bindAttribLocation(program, i, name));
@@ -389,6 +425,8 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
   const reliefs = new Map();
   const skyProg = compile(gl, SKY_VS, SKY_FS);
   const nearProg = compile(gl, SKY_VS, NEAR_FS);
+  const galaxyProg = compile(gl, GALAXY_VS, GALAXY_FS, ['aPos', 'aCol']);
+  let galaxy = null;
   const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
 
   const vao = gl.createVertexArray();
@@ -482,6 +520,20 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       reliefs.set(key, tex);
     },
 
+    /** The Milky Way model's points, { pos, col } (galaxy.js), uploaded once. */
+    setGalaxy({ pos, col }) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      for (const [i, data] of [[0, pos], [1, col]]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0);
+      }
+      gl.bindVertexArray(null);
+      galaxy = { vao, count: pos.length / 3 };
+    },
+
     setLiveLines(data, ink, name = 'system') {
       if (!data || !data.length) { delete live[name]; return; }
       if (!liveBufs[name]) {
@@ -526,7 +578,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
      * picture of them seen from the Sun, the stars in 3-D the picture from
      * anywhere else.
      */
-    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0 }) {
+    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1 }) {
       const { w, h, dpr } = fit();
       const fy = 1 / Math.tan((fov * Math.PI) / 360);
       const focal = [fy * (h / w), fy];
@@ -534,7 +586,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       gl.clearColor(0, 0, 0, 1 - survey);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
-      if (skyTex && survey < 0.999) {
+      if (skyTex && survey < 0.999 && band > 0.001) {
         gl.enable(gl.BLEND);
         // Its light added; the cover the clear left, kept.
         gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
@@ -545,12 +597,27 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
         gl.uniform2fv(skyProg.u.Focal, focal);
         gl.uniform2f(skyProg.u.Size, w, h);
         // The band behind, quieter than the stars in front of it.
-        gl.uniform1f(skyProg.u.Dim, 0.45 * (1 - survey));
+        gl.uniform1f(skyProg.u.Dim, 0.45 * (1 - survey) * band);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, skyTex);
         gl.uniform1i(skyProg.u.Sky, 0);
         gl.bindVertexArray(emptyVao);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      if (galaxy && galaxyGain > 0.001) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.useProgram(galaxyProg.program);
+        gl.uniform3fv(galaxyProg.u.Eye, eye);
+        gl.uniform3fv(galaxyProg.u.R, R);
+        gl.uniform3fv(galaxyProg.u.U, U);
+        gl.uniform3fv(galaxyProg.u.F, F);
+        gl.uniform2fv(galaxyProg.u.Focal, focal);
+        gl.uniform1f(galaxyProg.u.Px, dpr);
+        gl.uniform1f(galaxyProg.u.Gain, 0.22 * galaxyGain);
+        gl.bindVertexArray(galaxy.vao);
+        gl.drawArrays(gl.POINTS, 0, galaxy.count);
       }
 
       gl.enable(gl.BLEND);

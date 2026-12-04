@@ -27,6 +27,7 @@ import { solarSystem, orbits as solarOrbits, moonOrbit, bodyAxes, FACTS, MOONS_A
 import { orbitOf, offsetAt, anomalyAt, ellipseEnds, skyFrame, habitableZone, zoneOf, matchHosts, skyVelocity } from './fly/orbits.js';
 import { drawable, orbitPath, positionAt } from './orbit.js';
 import { drawPortrait } from './fly/portrait.js';
+import { galacticFrame, milkyWay, R0_PC } from './fly/galaxy.js';
 import { shells, planetNineShortfall, WISE0855_AB, WISE0855_PC, D6_ONE_VISIT_AB, PLANET_NINE_V, PLANET_NINE_AU, PLANET_NINE_MAX_BETA } from './fly/reach.js';
 
 const $ = (id) => document.getElementById(id);
@@ -432,6 +433,7 @@ function buildLabels() {
 }
 
 function nameLabels() {
+  if ($('scales')) buildScales();
   for (const { s, el } of labels) {
     el.querySelector('.fly-label__name').textContent = nameOf(s);
     // A brown dwarf gives almost no visible light: its ring marks a place the eye sees nothing.
@@ -1299,7 +1301,14 @@ function frame(now) {
   const near = view.ir ? null : [...extra, ...lastNear].slice(0, 12);
   const share = surveyShare();
   drawSurvey(share);
-  proj = space.draw({ ...basis(), fov: FOV, near, ir: view.ir, show: () => view.reach, survey: share });
+  const fromSun = len(cam.eye);
+  const galaxyGain = smooth(GALAXY_FROM_PC, GALAXY_FULL_PC, fromSun);
+  proj = space.draw({
+    ...basis(), fov: FOV, near, ir: view.ir, show: () => view.reach, survey: share,
+    galaxyGain, band: 1 - smooth(BAND_FROM_PC, BAND_GONE_PC, fromSun),
+  });
+  placeGalaxy(galaxyGain);
+  markScale(fromSun);
   measureDiscs(basis());
   placeLabels();
   placeExoLabels();
@@ -3391,8 +3400,7 @@ function neighboursOf(list, of) {
 /* The Milky Way's centre: Sgr A*, and the Galaxy's north pole (IAU 1958). */
 const GC_DIR = direction(266.405, -28.936);
 const GAL_POLE = direction(192.8595, 27.1283);
-/** The Sun's distance from the centre, pc, and a flat rotation curve's speed, km/s. */
-const R0_PC = 8200;
+/** A flat rotation curve's speed, km/s (the Sun's distance from the centre is galaxy.js's R0_PC). */
 const V_CIRC = 230;
 const S_PER_MYR = 3.15576e13;
 
@@ -3435,6 +3443,164 @@ function faceGalacticCentre() {
   };
   facingCentre = true;
   wake();
+}
+
+/* ---- the Milky Way, and the scales ---------------------------------------- */
+
+/*
+ * Out past the catalogue's stars the flight shows where the Sun is in the
+ * Galaxy: the model of galaxy.js fades in from a few hundred parsecs, and the
+ * band behind (the Milky Way as seen from the Sun) fades out, since from
+ * outside the disc there is no such band to see. Two names and two rings say
+ * where the Sun and the centre are, and how far a thousand light years is.
+ */
+const GALAXY_FROM_PC = 500;
+const GALAXY_FULL_PC = 3000;
+const BAND_FROM_PC = 400;
+const BAND_GONE_PC = 2000;
+/** Rings round the Sun in the Galaxy's plane, light years: each is named once it is big enough to see. */
+const GAL_RINGS_LY = [10, 100, 1000, 10000];
+/** Out past this, parsecs, the Sun is named and the rings are drawn. */
+const RINGS_FROM_PC = 2;
+const RINGS_FULL_PC = 10;
+const RING_STEPS = 128;
+const RING_INK = [0.75, 0.82, 1, 0.5];
+/** A ring is named once it is this many pixels across its radius. */
+const RING_NAMED_PX = 48;
+
+const smooth = (a, b, x) => {
+  const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+let galFrame = null;
+/** Build the model once the renderer is up. */
+function buildGalaxy() {
+  galFrame = galacticFrame(GC_DIR, GAL_POLE);
+  space.setGalaxy(milkyWay(galFrame));
+}
+
+/** The rings, relative to the eye (the renderer's live lines are). */
+function galaxyRings(eye) {
+  const out = new Float32Array(GAL_RINGS_LY.length * RING_STEPS * 6);
+  let k = 0;
+  for (const ly of GAL_RINGS_LY) {
+    const r = ly / LY_PER_PC;
+    for (let s = 0; s < RING_STEPS; s++) {
+      for (const step of [s, s + 1]) {
+        const a = (step / RING_STEPS) * Math.PI * 2;
+        for (let j = 0; j < 3; j++) {
+          out[k++] = r * (Math.cos(a) * galFrame.out[j] + Math.sin(a) * galFrame.along[j]) - eye[j];
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The Sun's name and the rings once the camera is out among the stars; the
+ * centre's name and the model's note once the model is on screen.
+ */
+function placeGalaxy(gain) {
+  const box = $('gal-labels');
+  const rings = galFrame ? smooth(RINGS_FROM_PC, RINGS_FULL_PC, len(cam.eye)) : 0;
+  setHidden(box, rings < 0.05);
+  setHidden($('gal-note'), gain < 0.05);
+  if (rings < 0.05) {
+    space.setLiveLines(null, null, 'galaxy');
+    return;
+  }
+  space.setLiveLines(galaxyRings(cam.eye), RING_INK.map((c, j) => (j === 3 ? c * rings : c)), 'galaxy');
+  box.style.opacity = String(rings);
+  const b = basis();
+  const spots = [
+    ['gal-sun', [0, 0, 0]],
+    ...(gain > 0.05 ? [['gal-centre', galFrame.centre]] : []),
+    ...GAL_RINGS_LY.map((ly, k) => [`gal-ring-${k}`, galFrame.out.map((c) => (c * ly) / LY_PER_PC)]),
+  ];
+  setHidden($('gal-centre'), gain <= 0.05);
+  const sun = screenOf([0, 0, 0], b, proj);
+  for (const [id, p] of spots) {
+    let at = screenOf(p, b, proj);
+    // A ring too small to see is not named: its name would sit on the Sun's.
+    if (at && sun && id.startsWith('gal-ring') && Math.hypot(at.x - sun.x, at.y - sun.y) < RING_NAMED_PX) at = null;
+    const el = $(id);
+    setHidden(el, !at);
+    if (at) setPlace(el, at);
+  }
+}
+
+/**
+ * The four scales, as chips on the dock: the sky from the Earth, the Solar
+ * System from above the planets' plane, the Sun's neighbourhood from above
+ * the Galaxy's, and the Milky Way from outside. The chip for where the camera
+ * is now is shown pressed.
+ */
+const SCALES = ['sky', 'solar', 'near', 'galaxy'];
+const scaleOf = (pc) => (pc < 0.002 ? 'solar' : pc < 400 ? 'near' : 'galaxy');
+
+function buildScales() {
+  const box = $('scales');
+  box.replaceChildren(...SCALES.map((key) => {
+    const b = chip(t(`fly.scale.${key}`), 'fly-scale__chip', () => { closePops(); goScale(key); });
+    b.dataset.scale = key;
+    b.setAttribute('aria-pressed', 'false');
+    return b;
+  }));
+  shownScale = null;
+}
+
+let shownScale = null;
+function markScale(fromSun) {
+  // Beside the Earth, at its own sky's distance, the sky chip is the one.
+  const earth = named.find((x) => x.key === 'earth');
+  const nearEarth = earth && len(sub(cam.eye, posOf(earth.index))) < 1e-6;
+  const now = nearEarth ? 'sky' : scaleOf(fromSun);
+  if (now === shownScale) return;
+  shownScale = now;
+  for (const b of $('scales').children) b.setAttribute('aria-pressed', String(b.dataset.scale === now));
+}
+
+/** Fly to a place and look at another, the screen's up toward `up`. */
+function flyToView(eye, look, up) {
+  hideCard();
+  carried = null;
+  setTrip(null);
+  const away = len(sub(eye, cam.eye));
+  autopilot = {
+    from: cam.eye, to: eye, look, up, stop: 1, t0: performance.now(), body: -1,
+    ms: reduceMotion ? 1 : 3200 + 500 * Math.log10(1 + away / Math.max(len(sub(eye, look)) * 0.05, 1e-9)),
+  };
+  $('hint').dataset.gone = 'true';
+  wake();
+}
+
+/** The ecliptic's north pole, in ICRS. */
+const ECLIPTIC_POLE = [0, -Math.sin(ECL), Math.cos(ECL)];
+
+function goScale(key) {
+  if (key === 'sky') {
+    const earth = named.find((x) => x.key === 'earth');
+    if (earth) flyTo(earth);
+    return;
+  }
+  if (key === 'solar') {
+    // From above the planets' plane, a little to one side, Neptune's orbit whole.
+    const eye = add(ECLIPTIC_POLE.map((c) => c * 70 * AU), [1, 0, 0], -30 * AU);
+    flyToView(eye, [0, 0, 0], [1, 0, 0]);
+    return;
+  }
+  if (key === 'near') {
+    // Above the Galaxy's plane, the nearest stars around: the centre up the screen.
+    const eye = add(GAL_POLE.map((c) => c * 30), GC_DIR, -14);
+    flyToView(eye, [0, 0, 0], GC_DIR);
+    return;
+  }
+  // From outside, above the disc and back from the Sun's side: the centre ahead, the Sun near.
+  const look = GC_DIR.map((c) => c * R0_PC * 0.55);
+  const eye = add(add(look, GAL_POLE, 30000), GC_DIR, -11000);
+  flyToView(eye, look, GC_DIR);
 }
 
 /* The orbit picked before the one picked from a list, drawn faint until the next pick. */
@@ -3647,6 +3813,7 @@ if (!space) {
   $('nogl').hidden = false;
 } else {
   stars = data.stars;
+  buildGalaxy();
   sunIndex = data.sun;
   named = data.named;
   // Out from the Earth's sky, the camera is where the Earth is: three Earth

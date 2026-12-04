@@ -33,3 +33,24 @@ test('a temperature gives the same colour as the colour index that means it', ()
   const [r, , b] = kelvinColour(3200);
   assert.ok(r > b, 'a cool star is red');
 });
+
+test('the Milky Way model puts the centre 8.2 kpc toward Sgr A* and the Sun on its disc', async () => {
+  const { galacticFrame, milkyWay, R0_PC } = await import('../public/js/fly/galaxy.js');
+  const dir = (ra, dec) => {
+    const r = (d) => (d * Math.PI) / 180;
+    return [Math.cos(r(dec)) * Math.cos(r(ra)), Math.cos(r(dec)) * Math.sin(r(ra)), Math.sin(r(dec))];
+  };
+  const frame = galacticFrame(dir(266.405, -28.936), dir(192.8595, 27.1283));
+  assert.ok(Math.abs(Math.hypot(...frame.centre) - R0_PC) < 1e-6);
+  const { pos } = milkyWay(frame, 4000);
+  // Heights above the plane stay a disc's: almost all within a kiloparsec.
+  let thin = 0;
+  for (let k = 0; k < 4000; k++) {
+    const h = (pos[k * 3] - frame.centre[0]) * frame.pole[0] + (pos[k * 3 + 1] - frame.centre[1]) * frame.pole[1]
+      + (pos[k * 3 + 2] - frame.centre[2]) * frame.pole[2];
+    if (Math.abs(h) < 1000) thin += 1;
+  }
+  assert.ok(thin / 4000 > 0.97);
+  // The same points every time.
+  assert.deepEqual(milkyWay(frame, 50).pos, milkyWay(frame, 50).pos);
+});
