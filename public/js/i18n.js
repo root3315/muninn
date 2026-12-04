@@ -330,6 +330,7 @@ const STRINGS = {
     'fly.scale.sky': 'Sky',
     'fly.scale.solar': 'Solar System',
     'fly.scale.near': 'Sun’s neighbourhood',
+    'fly.scale.nearWhen': 'Straight into the cloud of ultracool dwarfs round the Sun: drag to turn it',
     'fly.scale.galaxy': 'Milky Way',
     'fly.youHere': 'You are here · the Sun',
     'fly.galCentreTag': 'Galactic Centre · 8.2 kpc',
@@ -1577,6 +1578,7 @@ const STRINGS = {
     'fly.scale.sky': 'Небо',
     'fly.scale.solar': 'Солнечная система',
     'fly.scale.near': 'Окрестности Солнца',
+    'fly.scale.nearWhen': 'Сразу в облако ультрахолодных карликов вокруг Солнца: потяните, чтобы повернуть',
     'fly.scale.galaxy': 'Млечный Путь',
     'fly.youHere': 'Вы здесь · Солнце',
     'fly.galCentreTag': 'Центр Галактики · 8,2 кпк',
@@ -2550,6 +2552,7 @@ export function applyTranslations(root = document) {
   for (const el of root.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
   for (const el of root.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
   for (const el of root.querySelectorAll('[data-i18n-ph]')) el.placeholder = t(el.dataset.i18nPh);
+  if (root === document) document.documentElement.dataset.translated = 'true';
 }
 
 const locale = () => (current === 'ru' ? 'ru-RU' : 'en-GB');

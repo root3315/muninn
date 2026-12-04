@@ -2047,43 +2047,44 @@ body { font-size: var(--text-base); line-height: 1.5; }
 .way-3d:hover svg { stroke: currentColor; }
 .way-3d:active { scale: 0.97; }
 .way-3d:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+/* The row of ways out takes the same place as the one pill did (rules below move both). */
+.way-row { --way-top: calc(clamp(0.875rem, 1.5vw, 1.5rem) + env(safe-area-inset-top, 0px)); }
+/* Two pills are wider than one: below the links until the screen is wide enough for both. */
+@media (max-width: 90rem) {
+  .way-row { --way-top: calc(clamp(0.875rem, 1.5vw, 1.5rem) + env(safe-area-inset-top, 0px) + 2.75rem); }
+}
+/* On a phone the two pills share the width. */
+@media (max-width: 48rem) {
+  .way-row { gap: var(--space-2xs); max-inline-size: calc(100% - 2 * var(--space-sm)); }
+  .way-row .way-3d { padding-inline: var(--space-sm); font-size: var(--text-xs); min-block-size: 2.25rem; }
+}
 /* Under the links on a screen too narrow for both on one row. */
 @media (max-width: 64rem) {
-  :is(.way-3d, .way-scales) { --way-top: calc(clamp(0.875rem, 1.5vw, 1.5rem) + env(safe-area-inset-top, 0px) + 2.75rem); }
+  :is(.way-3d, .way-row) { --way-top: calc(clamp(0.875rem, 1.5vw, 1.5rem) + env(safe-area-inset-top, 0px) + 2.75rem); }
 }
 /* On a phone, at the top of the sky, under the bar. */
 @media (max-width: 48rem) and (min-height: 30.0625rem) {
-  :is(.way-3d, .way-scales) { --way-top: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--space-sm)); }
+  :is(.way-3d, .way-row) { --way-top: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--space-sm)); }
 }
 /* Held sideways, over the middle of the sky, beside the panel. */
 @media (max-height: 30rem) and (orientation: landscape) and (pointer: coarse) {
-  :is(.way-3d, .way-scales) {
+  :is(.way-3d, .way-row) {
     --way-top: calc(3.25rem + env(safe-area-inset-top, 0px) + var(--space-xs));
     inset-inline-start: calc(min(21rem, 44vw) + (100% - min(21rem, 44vw)) / 2);
   }
 }
-.gate[data-entering="true"] :is(.way-3d, .way-scales, .gate__grid) { opacity: 0; pointer-events: none; }
+.gate[data-entering="true"] :is(.way-3d, .way-row, .gate__grid) { opacity: 0; pointer-events: none; }
 
-/* Under "Explore in 3D": the flight's scales, one segmented pill. */
-.way-scales {
-  --way-top: calc(clamp(0.875rem, 1.5vw, 1.5rem) + env(safe-area-inset-top, 0px));
+/* The ways out into 3-D side by side: the flight, and straight into the cloud. */
+.way-row {
   position: fixed; z-index: 6;
-  inset-block-start: calc(var(--way-top) + 2.5rem + var(--space-xs)); inset-inline-start: 50%; translate: -50% 0;
-  display: inline-flex; gap: 2px; padding: 3px;
-  border-radius: var(--radius-round);
-  background: var(--gate-veil-deep);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  inset-block-start: var(--way-top); inset-inline-start: 50%; translate: -50% 0;
+  display: flex; gap: var(--space-xs);
   transition: opacity var(--dur-short) var(--ease-out);
 }
-.way-scales button {
-  min-block-size: 2rem; padding-inline: var(--space-sm);
-  border: 0; border-radius: var(--radius-round); cursor: pointer;
-  font: inherit; font-size: var(--text-xs); line-height: 1; white-space: nowrap;
-  color: var(--color-muted); background: transparent;
-  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-micro) var(--ease-out);
-}
-.way-scales button:hover { color: var(--color-accent-ink); background: var(--color-accent); }
-.way-scales button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.way-row .way-3d { position: static; translate: none; }
+/* Until the words are in, the pills are not shown: empty ones read as broken. */
+html:not([data-translated]) :is(.way-row, .gate__grid) { visibility: hidden; }
 
 /* The grid's switch: small and quiet, in the corner the links leave free. */
 .gate__grid {

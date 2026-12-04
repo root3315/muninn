@@ -112,14 +112,17 @@
   <!-- The way out into space, from where the sky faces. The flight puts its
        way back on the same spot, so the two read as one control. The keys
        (W A S D, the arrows) and a pinch out past the widest still do it. -->
-  <button type="button" class="way-3d" id="gate-3d" data-i18n-title="gate.explore3dWhen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)"/></svg>
-    <span data-i18n="gate.explore3d"></span>
-  </button>
-  <!-- The same flight, straight into the cloud of dwarfs round the Sun. -->
-  <nav class="way-scales" id="gate-scales" data-i18n-label="fly.scale">
-    <button type="button" data-scale="near" data-i18n="fly.scale.near"></button>
-  </nav>
+  <div class="way-row" id="gate-scales">
+    <button type="button" class="way-3d" id="gate-3d" data-i18n-title="gate.explore3dWhen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)"/></svg>
+      <span data-i18n="gate.explore3d"></span>
+    </button>
+    <!-- The same flight, straight into the cloud of dwarfs round the Sun. -->
+    <button type="button" class="way-3d" data-scale="near" data-i18n-title="fly.scale.nearWhen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9.5"/></svg>
+      <span data-i18n="fly.scale.near"></span>
+    </button>
+  </div>
   <!-- The sky's HEALPix cells, the tiles the all-sky cube is served in:
        faint lines that never take a press from a star or a target. -->
   <!-- SPHEREx's own all-sky cube behind the markers, in place of the
