@@ -2125,3 +2125,7 @@ html:not([data-translated]) :is(.way-row, .gate__grid) { visibility: hidden; }
 @media (min-width: 721px) {
   .gate .link[data-cue]::after { display: none; }
 }
+
+/* How to read this, 17: the 3-D cloud turning, as frames of the real view. */
+.art-space { display: grid; gap: var(--space-2xs); }
+.art-space__img { inline-size: 100%; block-size: auto; aspect-ratio: 432 / 270; border-radius: var(--radius-sm); background: #000; }

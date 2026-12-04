@@ -5282,6 +5282,11 @@ function wireSwitch(button, key, apply) {
  */
 function wireSkyKeys() {
   $('gate-3d').addEventListener('click', () => openWorld('fly', gateLook(), getLanguage()));
+  // From "How to read this": put the sheet away and go straight into the cloud.
+  $('read-space-go').addEventListener('click', () => {
+    $('about-close').click();
+    openWorld('fly', { ...gateLook(), scale: 'near' }, getLanguage());
+  });
   for (const b of $('gate-scales').querySelectorAll('[data-scale]')) {
     b.addEventListener('click', () => openWorld('fly', { ...gateLook(), scale: b.dataset.scale }, getLanguage()));
   }
