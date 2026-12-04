@@ -196,6 +196,20 @@ export function ringLabelAlpha(range, radius) {
   return Math.max(0, Math.min(1, inner, outer));
 }
 
+/**
+ * Which of a ring's sample points to name it at, given each one's score
+ * (higher is better, -Infinity where it is off the screen): the best, unless
+ * the one chosen before is still on screen and within `margin` of it, so the
+ * name does not hop between two near-equal places. -1 for none.
+ */
+export function pickRingSample(scores, previous, margin) {
+  let best = -1;
+  for (let s = 0; s < scores.length; s++) if (scores[s] > -Infinity && (best < 0 || scores[s] > scores[best])) best = s;
+  if (best < 0) return -1;
+  if (previous >= 0 && scores[previous] > -Infinity && scores[best] - scores[previous] < margin) return previous;
+  return best;
+}
+
 /** A dot's size, CSS pixels, by range: larger among the dwarfs, smaller once they are one cloud. */
 export function dwarfPointPx(range) {
   return range < 300 ? 6.5 : range < 2000 ? 4 : 2.4;

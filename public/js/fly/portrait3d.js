@@ -233,6 +233,7 @@ void main() {
   outColour = vec4(c, max(c.r, max(c.g, c.b)));
 }`;
 
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KIND_CODE = { dwarf: 0, star: 1, rock: 2, comet: 3, planet: 4, plain: 6 };
 const TILT = 0.22;
 /** The galaxy's points: a small copy of the flight's model. */
@@ -297,6 +298,7 @@ export function createPortrait(canvas) {
   let raf = 0;
   let t0 = 0;
   let bright = 0;
+  let paused = false;
 
   /** The galaxy's points, made the first time a galaxy is shown. */
   function galaxyPoints() {
@@ -344,9 +346,11 @@ export function createPortrait(canvas) {
 
   function draw(now) {
     if (!shown) return;
-    const time = (now - t0) / 1000;
+    // For those who ask for less motion: one still frame, no turning, no fade.
+    const still = reduceMotion();
+    const time = still ? 0 : (now - t0) / 1000;
     // Brightness eased toward its value at about five a second.
-    bright += (1 - bright) * Math.min(1, 5 * 0.016);
+    bright = still ? 1 : bright + (1 - bright) * Math.min(1, 5 * 0.016);
     const { w, h, dpr } = fit();
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);
@@ -395,7 +399,7 @@ export function createPortrait(canvas) {
       gl.bindVertexArray(emptyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    raf = requestAnimationFrame(draw);
+    raf = still || paused ? 0 : requestAnimationFrame(draw);
   }
 
   return {
@@ -410,6 +414,16 @@ export function createPortrait(canvas) {
     hide() {
       shown = null;
       cancelAnimationFrame(raf);
+    },
+    /** Stop drawing while the page is out of sight, and go on where it was. */
+    pause() {
+      paused = true;
+      cancelAnimationFrame(raf);
+    },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      if (shown) raf = requestAnimationFrame(draw);
     },
   };
 }

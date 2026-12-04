@@ -24,6 +24,8 @@ in float aIr;
 uniform bool uIR;
 uniform float uFocalPx;
 uniform float uMaxPoint;
+// The widest a star's glow may spread, in pixels before the device's scale.
+uniform float uGlowMax;
 uniform int uSkip[12];
 uniform vec4 uNear;
 uniform vec3 uEye;
@@ -76,7 +78,7 @@ void main() {
   }
   // The star's own disc, at its real size: its radius over its distance.
   float disc = aRad * R_SUN_PC / c.z * uFocalPx;
-  float glow = clamp(uPx * (1.2 + 1.6 * log(1.0 + flux)), uPx, 48.0 * uPx);
+  float glow = clamp(uPx * (1.2 + 1.6 * log(1.0 + flux)), uPx, uGlowMax * uPx);
   float size = min(max(glow, 2.0 * disc + 4.0 * uPx), uMaxPoint);
   gl_PointSize = size;
   vDisk = disc > 0.75 * uPx ? min(1.0, 2.0 * disc / size) : 0.0;
@@ -652,9 +654,9 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
      * the catalogue's stars are dimmed to the same degree: the survey is the
      * picture of them seen from the Sun, the stars in 3-D the picture from
      * anywhere else. starDim, 0 to 1, quiets the catalogue's stars further,
-     * behind the dwarfs' cloud.
+     * behind the dwarfs' cloud; glowMax caps how far a star's glow spreads.
      */
-    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1, dotLayers = [], starDim = 0 }) {
+    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1, dotLayers = [], starDim = 0, glowMax = 48 }) {
       const { w, h, dpr } = fit();
       const fy = 1 / Math.tan((fov * Math.PI) / 360);
       const focal = [fy * (h / w), fy];
@@ -732,6 +734,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       gl.uniform1f(starProg.u.Px, dpr);
       gl.uniform1f(starProg.u.FocalPx, (fy * h) / 2);
       gl.uniform1f(starProg.u.MaxPoint, maxPoint);
+      gl.uniform1f(starProg.u.GlowMax, glowMax);
       const nears = (Array.isArray(near) ? near : near ? [near] : []).slice(0, 12);
       // The spheres are drawn exactly; their points are left out of the star pass.
       // A body drawn as a sphere is left out of the point pass: its point,
