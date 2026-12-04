@@ -397,6 +397,19 @@
 .fly-card__blurb { margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--color-ink); }
 /* The ways out are the card's first actions. */
 .fly-card__acts .as-open { text-decoration: none; }
+/* The ways out of the card are its main act: a full-width pill, its words
+   centred and white on a deep fill of the band's hue, with an arrow. A link
+   is not a flex box by itself, so its words sat high in the pill. */
+.fly-card__acts a.as-open {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs);
+  flex: 1 1 100%; line-height: 1;
+  color: #fff; background: color-mix(in oklab, var(--color-accent) 62%, oklch(22% 0.06 280));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-accent) 80%, #fff), 0 6px 18px -8px var(--color-accent);
+}
+.fly-card__acts a.as-open::after { content: '→'; font-weight: 600; }
+.fly-card__acts a.as-open:hover { filter: none; background: color-mix(in oklab, var(--color-accent) 78%, oklch(22% 0.06 280)); }
+.fly-card__acts a.as-open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.fly-card__acts a.as-open[hidden] { display: none; }
 
 /* The arrival stage: the place's SPHEREx frame and the body's portrait,
    squares in the free part of the view, faded in together. */
