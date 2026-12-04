@@ -52,6 +52,7 @@ export const DATA_NAMES = {
  "data/fly/motion.bin": "data/fly/motion.fcd604944f.bin",
  "data/fly/named.json": "data/fly/named.e43218c11b.bin",
  "data/fly/smallbodies.json": "data/fly/smallbodies.2c44797c23.bin",
+ "data/fly/stamps.json": "data/fly/stamps.15ddbca6c9.bin",
  "data/fly/stars.bin": "data/fly/stars.8ecd0ea1d2.bin",
  "data/fly/tex/earth-height.png": "data/fly/tex/earth-height.1ecbe1e3fa.png",
  "data/fly/tex/earth.jpg": "data/fly/tex/earth.2c8a02a4da.jpg",
