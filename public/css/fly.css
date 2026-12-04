@@ -104,7 +104,7 @@
   transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
 }
 .fly-card__close:hover { background: var(--color-paper-3); color: var(--color-ink); }
-.fly-card__title { margin: 0; padding-inline-end: var(--hit); font-family: var(--font-display); font-weight: 500; font-size: var(--text-lg); line-height: 1.15; }
+.fly-card__title { margin: 0; padding-inline-end: var(--hit); overflow-wrap: anywhere; font-family: var(--font-display); font-weight: 500; font-size: var(--text-lg); line-height: 1.15; }
 .fly-card__note { margin: 0; font-size: var(--text-xs); color: var(--color-neutral); }
 .fly-card__note:empty { display: none; }
 .fly-card__rows { margin: 0; display: grid; gap: var(--space-3xs); }
@@ -294,28 +294,6 @@
 .fly-loading { inset-block-end: auto; inset-block-start: 46%; }
 .fly-loading[hidden] { display: none; }
 
-/* How it looks: SPHEREx's frame of the field beside the body drawn to scale. */
-.fly-portrait { margin: 0; display: grid; gap: var(--space-3xs); }
-.fly-portrait[hidden] { display: none; }
-.fly-portrait__pair { display: flex; gap: var(--space-xs); align-items: stretch; }
-.fly-portrait__frame {
-  position: relative; flex: 0 0 7.5rem; display: block;
-  border-radius: var(--radius-sm, 10px); overflow: hidden;
-  background: var(--color-paper-2); box-shadow: inset 0 0 0 1px var(--color-rule);
-  transition: box-shadow var(--dur-short, 160ms) var(--ease-out, ease-out);
-}
-.fly-portrait__frame[hidden] { display: none; }
-.fly-portrait__frame:hover { box-shadow: inset 0 0 0 1px var(--color-accent); }
-.fly-portrait__frame img { display: block; inline-size: 100%; block-size: 100%; aspect-ratio: 1; object-fit: cover; image-rendering: pixelated; }
-.fly-portrait__cap {
-  position: absolute; inset-inline: 0; inset-block-end: 0; padding: 2px 6px;
-  font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-ink);
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
-}
-/* Basis 0: the canvas's own pixel width must not widen the row. */
-.fly-portrait__disc { flex: 1 1 0; inline-size: 0; min-inline-size: 0; block-size: 7.5rem; border-radius: var(--radius-sm, 10px); background: var(--color-paper-2); }
-.fly-portrait__note { font-size: var(--text-2xs); line-height: 1.4; color: var(--color-muted); }
-
 /* The Milky Way from outside: two names and the rings' lengths. */
 .fly-gal { transition: opacity var(--dur-short, 160ms) var(--ease-out, ease-out); }
 .fly-gal[hidden] { display: none; }
@@ -335,7 +313,6 @@
 }
 .fly-gal__tag--ring { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
 .fly-gal__note { inset-block-end: calc(var(--dock-space, 12rem) + var(--space-sm) + 2.25rem); }
-.fly-scale__chip[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); box-shadow: none; }
 .fly-labels[data-far] { visibility: hidden; }
 
 /* The dwarfs' cloud. The challenge's targets: a filled dot in the targets'
@@ -397,3 +374,102 @@
 .fly-tip__note { font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
 .fly-tip__note[hidden] { display: none; }
 .fly-tip__go { font-size: var(--text-2xs); color: var(--color-accent); }
+
+/* The card's head: what kind of thing it is, its place on the sky, a line on what it is. */
+.fly-card__badge {
+  justify-self: start; padding: 2px var(--space-xs); border-radius: var(--radius-round);
+  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent-dim);
+}
+.fly-card__badge[data-tone="target"] { color: var(--color-counter); box-shadow: inset 0 0 0 1px var(--color-counter-dim); }
+.fly-card__badge[hidden], .fly-card__coords[hidden], .fly-card__blurb[hidden] { display: none; }
+.fly-card__coords { margin: calc(-1 * var(--space-2xs)) 0 0; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-muted); }
+.fly-card__blurb { margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--color-ink); }
+/* The ways out are the card's first actions. */
+.fly-card__acts .as-open { text-decoration: none; }
+
+/* The arrival stage: the place's SPHEREx frame and the body's portrait,
+   squares in the free part of the view, faded in together. */
+.fly-stage { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.5s var(--ease-out, ease-out); }
+.fly-stage[data-on] { opacity: 1; }
+.fly-stage[hidden] { display: none; }
+.fly-stage__sq { position: absolute; inset-inline-start: 0; inset-block-start: 0; margin: 0; will-change: transform; }
+.fly-stage__sq[hidden] { display: none; }
+.fly-stage__pic {
+  position: relative; aspect-ratio: 1; background: var(--color-well);
+  outline: 1px solid var(--color-accent-dim); outline-offset: 6px;
+}
+.fly-stage__pic img, .fly-stage__pic canvas {
+  position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; object-fit: cover; image-rendering: pixelated;
+}
+.fly-stage__pic img[hidden] { display: none; }
+#stage-frame:not([data-state="shown"]) canvas { visibility: hidden; }
+/* While it is read, or where nothing covers the place: a dashed square saying so above it. */
+#stage-frame:not([data-state="shown"]) .fly-stage__pic { outline-style: dashed; outline-color: var(--color-rule-strong); }
+/* The marks round the place: four orange corners, their middles left open. */
+.fly-stage__reticle {
+  position: absolute; inset-inline-start: 50%; inset-block-start: 50%;
+  inline-size: 44px; block-size: 44px; margin: -22px 0 0 -22px;
+  --c: var(--color-counter);
+  background:
+    linear-gradient(var(--c), var(--c)) left top / 12px 2px, linear-gradient(var(--c), var(--c)) left top / 2px 12px,
+    linear-gradient(var(--c), var(--c)) right top / 12px 2px, linear-gradient(var(--c), var(--c)) right top / 2px 12px,
+    linear-gradient(var(--c), var(--c)) left bottom / 12px 2px, linear-gradient(var(--c), var(--c)) left bottom / 2px 12px,
+    linear-gradient(var(--c), var(--c)) right bottom / 12px 2px, linear-gradient(var(--c), var(--c)) right bottom / 2px 12px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 2px oklch(0% 0 0 / 0.8));
+}
+#stage-frame:not([data-state="shown"]) .fly-stage__reticle { display: none; }
+.fly-stage__top {
+  margin-block-end: var(--space-sm); font-family: var(--font-mono); font-size: var(--text-2xs); line-height: 1.4; color: var(--color-ink);
+  text-shadow: var(--shade-text);
+}
+.fly-stage__foot { margin: var(--space-sm) 0 0; font-size: var(--text-2xs); line-height: 1.4; color: var(--color-muted); text-shadow: var(--shade-text); }
+/* The portrait's caption stands above its square, as the frame's label does. */
+.fly-stage__cap { display: grid; gap: 1px; margin-block-end: var(--space-xs); text-shadow: var(--shade-text); }
+.fly-stage__title { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
+.fly-stage__honesty { font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-counter); }
+.fly-stage__numbers { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
+.fly-stage__numbers:empty { display: none; }
+.fly-stage__canvas { display: block; inline-size: 100%; aspect-ratio: 1; }
+
+/* The dock's head: the four scales as one segmented switch, the one the
+   camera is at filled; beside it, where the camera is in words. */
+.fly-dock__head { justify-content: space-between; }
+.fly-modes {
+  display: inline-flex; flex: none; gap: 2px; padding: 3px;
+  border-radius: var(--radius-round); background: var(--color-paper-2); box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+.fly-mode {
+  padding: var(--space-2xs) var(--space-md); border: 0; border-radius: var(--radius-round); cursor: pointer;
+  background: none; color: var(--color-muted); font: inherit; font-size: var(--text-sm); white-space: nowrap;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+.fly-mode:hover { color: var(--color-ink); background: var(--color-paper-3); }
+.fly-mode[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); font-weight: 600; }
+.fly-mode:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.fly-status {
+  flex: 1 1 0; min-inline-size: 0; margin: 0; text-align: end;
+  font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* The legend's switch: a row that reads as a row, pressed when its layer is drawn. */
+.fly-legend__toggle {
+  display: flex; align-items: center; gap: var(--space-xs); inline-size: 100%; padding: 0; border: 0;
+  background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.fly-legend__toggle[aria-pressed="false"] { opacity: 0.45; }
+.fly-legend__toggle[aria-pressed="false"] span:last-child { text-decoration: line-through; }
+.fly-legend__dot--faint { opacity: 0.55; }
+/* While the stage is up the legend steps aside: the frame and the portrait are what is read. */
+#sky[data-stage] .fly-legend, #sky[data-stage] .fly-gal, #sky[data-stage] #cloud-focus { visibility: hidden; }
+
+@media (max-width: 1100px) {
+  .fly-mode { padding-inline: var(--space-sm); }
+}
+@media (max-width: 640px) {
+  /* A phone: the switch across the whole width, the words under it. */
+  .fly-dock__head { flex-wrap: wrap; row-gap: var(--space-3xs); }
+  .fly-modes { flex: 1 1 100%; }
+  .fly-mode { flex: 1 1 0; padding-inline: var(--space-2xs); font-size: var(--text-2xs); }
+  .fly-status { flex: 1 1 100%; text-align: start; font-size: var(--text-2xs); }
+}

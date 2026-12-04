@@ -47,6 +47,7 @@ export const DATA_NAMES = {
  "data/fly/family.json": "data/fly/family.db7cf100df.bin",
  "data/fly/galaxies.bin": "data/fly/galaxies.6e644db543.bin",
  "data/fly/galaxies.json": "data/fly/galaxies.0f9e45e9d0.bin",
+ "data/fly/gcns.bin": "data/fly/gcns.6bcf916828.bin",
  "data/fly/motion.bin": "data/fly/motion.fcd604944f.bin",
  "data/fly/named.json": "data/fly/named.e43218c11b.bin",
  "data/fly/smallbodies.json": "data/fly/smallbodies.2c44797c23.bin",
