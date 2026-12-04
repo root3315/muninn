@@ -3756,13 +3756,16 @@ const RING_EASE = 0.18;
 const ringAngles = RINGS_LY.map(() => null);
 const ringChoice = RINGS_LY.map(() => -1);
 const ringScores = new Float64Array(RING_SAMPLES);
+const ringProbe = {};
 const ringPoint = (r, a) => [0, 1, 2].map((j) => r * (Math.cos(a) * galFrame.out[j] + Math.sin(a) * galFrame.along[j]));
 
 /** The place to name ring k, of radius r parsecs, this frame. */
 function ringSpot(k, r, b) {
+  const letters = $(`gal-ring-${k}`).textContent.length;
   for (let s = 0; s < RING_SAMPLES; s++) {
     const at = screenOf(ringPoint(r, (s / RING_SAMPLES) * 2 * Math.PI), b, proj);
-    ringScores[s] = at ? at.x + at.y : -Infinity;
+    // Not where the name would run under the dock, the card or off the edge.
+    ringScores[s] = at && !offLimits(labelBox(at, letters, ringProbe)) ? at.x + at.y : -Infinity;
   }
   ringChoice[k] = pickRingSample(ringScores, ringChoice[k], RING_SWITCH_PX);
   if (ringChoice[k] < 0) return null;
@@ -4502,6 +4505,13 @@ async function loadGcns() {
   } catch { /* the nearby stars alone */ }
 }
 
+/**
+ * How strongly the Gaia stars are drawn: as the dwarfs, and gone altogether
+ * by 12 kpc. From out there 770,000 stars would all land on the same few
+ * pixels, each blended over the last, and the frame would wait on them.
+ */
+const gaiaGain = (range) => (gcnsOn ? dwarfLayerGain(range) * (1 - smooth(4000, 12000, range)) : 0);
+
 /** How strongly the small bodies are drawn from here. */
 function bodiesNow() {
   if (!bodies) return 0;
@@ -4515,8 +4525,8 @@ function dotLayers(range) {
   if (!galaxiesAsked && range > GALAXIES_LOAD_PC) loadGalaxies();
   return [
     { name: 'bodies', px: BODY_PX, gain: bodiesNow() },
-    { name: 'gcns', px: GCNS_PX, gain: gcnsOn ? dwarfLayerGain(range) : 0 },
-    { name: 'gaia', px: GCNS_PX, gain: gcnsOn ? dwarfLayerGain(range) : 0 },
+    { name: 'gcns', px: GCNS_PX, gain: gaiaGain(range) },
+    { name: 'gaia', px: GCNS_PX, gain: gaiaGain(range) },
     { name: 'dwarfs', px: dwarfPointPx(range), gain: dwarfLayerGain(range), clear: DWARF_CLEAR_PC },
     { name: 'galaxies', px: 1, gain: smooth(GALAXIES_PC[0], GALAXIES_PC[1], range) },
   ];
