@@ -29,7 +29,7 @@ import { phoneNotHeadset } from './device.js';
 import { FRAME_FILE_MB } from './release.js';
 import { deadline, pause, backoffMs, CATALOG_DEADLINE_MS } from './net.js';
 import { toast, watchNetwork, onUnplannedFailure, reloadForCode } from './safety.js';
-import { paint, rampFromToken, sortedFinite, limitsFromSorted } from './render.js';
+import { paint, rampFromToken, sortedFinite, cutoutLimits, CUTOUT_SOFTENING } from './render.js';
 import { seasonChunks, chunkAt, forStack, averaged } from './stack.js';
 import { TangentGrid, separation, deltaRA } from './wcs.js';
 import { loadStamp, loadWavelength, knowFile } from './stamp.js';
@@ -5012,9 +5012,10 @@ async function readLiveFrame(hit, where, signal, mine, counted, progress) {
       if (!stamp) continue;
       const ctx = canvas.getContext('2d');
       const picture = ctx.createImageData(CARD_PX, CARD_PX);
-      const { lo, hi } = limitsFromSorted(sortedFinite(stamp.data));
+      // Cut as survey cutouts are: a bright star keeps its wings and the sky its grain.
+      const { lo, hi } = cutoutLimits(sortedFinite(stamp.data));
       paint(picture, stamp.data, rampFromToken(document.documentElement, '--cmap-deep'), {
-        lo, hi, stretch: 'asinh', blankAlpha: 255, quality: stamp.quality,
+        lo, hi, stretch: 'asinh', softening: CUTOUT_SOFTENING, blankAlpha: 255, quality: stamp.quality,
       });
       ctx.putImageData(picture, 0, 0);
       // The real frame takes the cube's place.

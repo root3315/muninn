@@ -90,3 +90,30 @@ test('Gaia’s nearby stars pack into seven bytes each and read back', () => {
   assert.ok(near(Math.hypot(...s.pos), 50, 1e-9) && near(s.bprp, 2.1, 1e-9));
   assert.equal(gcnsStarOf(['10', '20', '', '1', '1']), null);
 });
+
+import { visitCandidates, standInUrl } from '../public/js/fly/stagecalc.js';
+import { cutoutLimits } from '../public/js/render.js';
+
+test('the first visits read: the first few for a fixed place, only its own day for a moving body', () => {
+  const visits = [{ mjd: 10 }, { mjd: 20 }, { mjd: 30.4 }, { mjd: 30.9 }, { mjd: 40 }, { mjd: 50 }];
+  assert.deepEqual(visitCandidates(visits, null, { count: 4 }).map((v) => v.mjd), [10, 20, 30.4, 30.9]);
+  assert.deepEqual(visitCandidates(visits, 31, { count: 4, sameDay: 1 }).map((v) => v.mjd), [30.9, 30.4]);
+  assert.deepEqual(visitCandidates(visits, 70, { sameDay: 1 }), []);
+});
+
+test('the stand-in is unWISE’s cutout of the same window', () => {
+  const url = new URL(standInUrl(126.39813, 2.10225, 2 / 60, 128));
+  assert.equal(url.hostname, 'www.legacysurvey.org');
+  assert.equal(url.searchParams.get('layer'), 'unwise-neo7');
+  assert.ok(near(Number(url.searchParams.get('pixscale')) * 128, 120, 0.2));
+});
+
+test('a cutout keeps the sky’s grain: black under the sky, white short of a bright core', () => {
+  // Sky of mean 1 and σ about 0.1, with a bright star in 2 % of the pixels.
+  const sky = Float32Array.from({ length: 10000 }, (_, i) => (i < 200 ? 5000 : 1 + 0.1 * Math.sin(i * 12.9898) * 1.7));
+  sky.sort();
+  const { lo, hi, median, sigma } = cutoutLimits(sky);
+  assert.ok(lo < median && near(median - lo, sigma, 1e-6));
+  // The white point is not the star's core but a few tens of σ over the sky.
+  assert.ok(hi <= median + 80 * sigma + 1e-6 && hi >= median + 15 * sigma - 1e-6);
+});

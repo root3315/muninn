@@ -344,10 +344,11 @@ function rowsFor(wcs, grid, nx, ny, margin = 1) {
  * stamp is made from (see resampleSource); tools/bake-fields.mjs keeps it for
  * the ready-made fields, cut to the columns the field needs.
  */
-export async function readSource(url, grid, { signal, mask = true, onHeader, margin = 1 } = {}) {
+export async function readSource(url, grid, { signal, mask = true, onHeader, margin = 1, flags = true } = {}) {
   // The flags' header, read beside the image header when that is still to
-  // be read (see FLAGS_AHEAD_FROM).
-  const flagsAhead = headers.has(url) ? null : fetchRange(url, FLAGS_AHEAD_FROM, FLAGS_AHEAD_TO - 1, signal, AHEAD_CACHE);
+  // be read (see FLAGS_AHEAD_FROM). `flags: false` reads no FLAGS at all: a
+  // quick look that is shown at once and replaced by a masked read after.
+  const flagsAhead = !flags || headers.has(url) ? null : fetchRange(url, FLAGS_AHEAD_FROM, FLAGS_AHEAD_TO - 1, signal, AHEAD_CACHE);
   flagsAhead?.catch(() => {});
   const hdu = await readImageHDU(url, signal);
   // The header is in: what is left is the visit's bulk, its rows.
@@ -373,7 +374,7 @@ export async function readSource(url, grid, { signal, mask = true, onHeader, mar
   // The same rows of the FLAGS plane, asked for at the same moment. A frame
   // whose flags cannot be read is still shown, and says so through
   // `flagged: null`; only a cancelled read stops the frame.
-  const flagsRead = readFlags(url, hdu, rowFrom, rowTo, nx, signal, flagsAhead).catch((err) => {
+  const flagsRead = (flags ? readFlags(url, hdu, rowFrom, rowTo, nx, signal, flagsAhead) : Promise.resolve(null)).catch((err) => {
     if (err?.name === 'AbortError') throw err;
     return null;
   });
@@ -549,8 +550,8 @@ export function resampleSource(src, grid, { minCoverage = 0.15 } = {}) {
  * Fetch and resample one epoch.
  * Returns null when the frame does not actually overlap the requested field.
  */
-export async function loadStamp(url, grid, { signal, minCoverage = 0.15, mask = true, onHeader } = {}) {
-  const src = await readSource(url, grid, { signal, mask, onHeader });
+export async function loadStamp(url, grid, { signal, minCoverage = 0.15, mask = true, onHeader, flags = true } = {}) {
+  const src = await readSource(url, grid, { signal, mask, onHeader, flags });
   return src && resampleSource(src, grid, { minCoverage });
 }
 

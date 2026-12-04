@@ -413,8 +413,11 @@
 }
 .fly-stage__pic img[hidden] { display: none; }
 #stage-frame:not([data-state="shown"]) canvas { visibility: hidden; }
+/* The other survey's cutout stands in while the visit is read, and gives way to it. */
+#stage-standin { opacity: 0; transition: opacity 0.4s var(--ease-out, ease-out); }
+#stage-frame[data-state="standin"] #stage-standin { opacity: 1; }
 /* While it is read, or where nothing covers the place: a dashed square saying so above it. */
-#stage-frame:not([data-state="shown"]) .fly-stage__pic { outline-style: dashed; outline-color: var(--color-rule-strong); }
+#stage-frame:is([data-state="reading"], [data-state="none"]) .fly-stage__pic { outline-style: dashed; outline-color: var(--color-rule-strong); }
 /* The marks round the place: four orange corners, their middles left open. */
 .fly-stage__reticle {
   position: absolute; inset-inline-start: 50%; inset-block-start: 50%;
@@ -428,7 +431,7 @@
   background-repeat: no-repeat;
   filter: drop-shadow(0 0 2px oklch(0% 0 0 / 0.8));
 }
-#stage-frame:not([data-state="shown"]) .fly-stage__reticle { display: none; }
+#stage-frame:is([data-state="reading"], [data-state="none"]) .fly-stage__reticle { display: none; }
 .fly-stage__top {
   margin-block-end: var(--space-sm); font-family: var(--font-mono); font-size: var(--text-2xs); line-height: 1.4; color: var(--color-ink);
   text-shadow: var(--shade-text);

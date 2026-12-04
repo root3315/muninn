@@ -125,3 +125,26 @@ export function frameWidth(deg) {
   const arcsec = deg * 3600;
   return arcsec >= 180 ? { n: Math.round((arcsec / 60) * 10) / 10, unit: 'arcmin' } : { n: Math.round(arcsec), unit: 'arcsec' };
 }
+
+/**
+ * The visits to read first for a place: for a fixed one the first `count`
+ * (the frame index lists them oldest first); for a moving body, only those
+ * within `sameDay` days of its day, nearest first, since on any other it is
+ * not between the marks. `visits` have { mjd }.
+ */
+export function visitCandidates(visits, mjd, { count = 4, sameDay = 1 } = {}) {
+  if (mjd == null) return visits.slice(0, count);
+  return visits.filter((v) => Math.abs(v.mjd - mjd) <= sameDay)
+    .sort((a, b) => Math.abs(a.mjd - mjd) - Math.abs(b.mjd - mjd)).slice(0, count);
+}
+
+/**
+ * The Legacy Surveys' unWISE cutout of a window `deg` wide round (ra, dec):
+ * the stand-in shown, and said to be unWISE, while SPHEREx's visit is read.
+ */
+export function standInUrl(ra, dec, deg, px = 128) {
+  const p = new URLSearchParams({
+    ra: ra.toFixed(5), dec: dec.toFixed(5), layer: 'unwise-neo7', pixscale: ((deg * 3600) / px).toFixed(3), size: String(px),
+  });
+  return `https://www.legacysurvey.org/viewer/jpeg-cutout?${p}`;
+}

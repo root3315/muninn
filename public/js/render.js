@@ -88,6 +88,26 @@ export function limitsFromSorted(valid, opts = {}) {
   return limitsFrom((p) => percentile(valid, p), valid.length, opts);
 }
 
+/**
+ * The cut for a small cutout round one object, as survey cutouts are shown:
+ * the black point a little under the sky (median − 1σ), so the sky's own
+ * grain and faint neighbours show rather than drowning in black; the white
+ * point from the 97th percentile, kept between 15σ and 80σ above the sky,
+ * so that a bright star's saturated core sets nothing and its wings and the
+ * field around it stay readable. Pair it with CUTOUT_SOFTENING. `sorted` is
+ * what sortedFinite gives.
+ */
+export const CUTOUT_SOFTENING = 6;
+export function cutoutLimits(sorted) {
+  const n = sorted.length;
+  if (n < 8) return { lo: 0, hi: 1 };
+  const median = percentile(sorted, 50);
+  const sigma = Math.max(median - percentile(sorted, 15.87), 1e-9);
+  const lo = median - sigma;
+  const hi = Math.min(median + 80 * sigma, Math.max(percentile(sorted, 97), median + 15 * sigma));
+  return { lo, hi, sigma, median };
+}
+
 /** The cut, read off a quantileTable. */
 export function limitsFromTable(table, opts = {}) {
   return limitsFrom((p) => quantileAt(table, p), table.n, opts);

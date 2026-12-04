@@ -4,25 +4,35 @@
  * on the left and its 3-D portrait (portrait3d.js) on the right.
  *
  * The frame is the survey's real picture: a kept one for the challenge's
- * targets (img/fields), otherwise read live, as the front page's card does:
- * the visits over the place from the frame index, the one nearest the day
- * asked for (a moving body's) or the first, cut to a small window round the
- * place, north up and east left, with orange marks round the middle. While
- * it is read the square says so; if nothing covers the place, it says that.
+ * targets and the stamps baked for the nearest dwarfs and the brightest
+ * small bodies, otherwise read live, as the front page's card does, cut to
+ * a small window round the place, north up and east left, with orange marks
+ * round the middle. While it is read, another survey's cutout of the same
+ * window stands in, said to be that; if nothing covers the place, the
+ * square says so.
  */
 import { t, fmt, formatDay } from '../i18n.js';
 import { searchFrames, groupVisits, toS3 } from '../catalog.js';
 import { TangentGrid } from '../wcs.js';
 import { loadStamp } from '../stamp.js';
-import { paint, rampFromToken, sortedFinite, limitsFromSorted } from '../render.js';
+import { paint, rampFromToken, sortedFinite, cutoutLimits, CUTOUT_SOFTENING } from '../render.js';
 import { createPortrait } from './portrait3d.js';
-import { stageLayout, frameWidth } from './stagecalc.js';
+import { stageLayout, frameWidth, visitCandidates, standInUrl } from './stagecalc.js';
 
-/** The live frame's window: a tenth of a degree, 6′, as the front page's card. */
+/** The live frame's whole window: a tenth of a degree, 6′, as the front page's card. */
 const FRAME_DEG = 0.1;
 const FRAME_PX = 280;
+/** The first window read, 2′: a third of the detector rows, so it comes in sooner. */
+const FIRST_DEG = 2 / 60;
+const FIRST_PX = 140;
 /** How far from a moving body's day, days, a visit may be and still show it. */
 const SAME_DAY = 1;
+/**
+ * How many visits are read at the same moment for the first picture. More
+ * would only share one slow line between them: what decides the wait is
+ * the bytes, and two reads already cover a visit that does not answer.
+ */
+const READ_AT_ONCE = 2;
 const $ = (id) => document.getElementById(id);
 
 /**
@@ -80,63 +90,111 @@ export function createStage(canvas) {
     $('stage-frame-foot').textContent = t('stage.frameFoot', { w: t(`stage.${unit}`, { n: fmt(n, unit === 'arcmin' ? 1 : 0) }) });
   }
 
-  /** The nearest visit to a day (a moving body's), or the first. */
-  const pickVisit = (visits, mjd) => (mjd == null ? visits[0]
-    : visits.reduce((best, v) => (Math.abs(v.mjd - mjd) < Math.abs(best.mjd - mjd) ? v : best), visits[0]));
+  const candidates = (visits, mjd) => visitCandidates(visits, mjd, { count: READ_AT_ONCE, sameDay: SAME_DAY });
 
-  /** Read the frame live: the visits over the place, one of them cut to the window. */
+  /** Paint a stamp into the live canvas, sized to it, as survey cutouts are shown. */
+  function paintStamp(stamp, px) {
+    if (live.width !== px) {
+      live.width = px;
+      live.height = px;
+    }
+    const ctx = live.getContext('2d');
+    const picture = ctx.createImageData(px, px);
+    const { lo, hi } = cutoutLimits(sortedFinite(stamp.data));
+    paint(picture, stamp.data, rampFromToken(document.documentElement, '--cmap-deep'), {
+      lo, hi, stretch: 'asinh', softening: CUTOUT_SOFTENING, blankAlpha: 255, quality: stamp.quality,
+    });
+    ctx.putImageData(picture, 0, 0);
+  }
+
+  /**
+   * The stand-in while the visit is read: the unWISE cutout of the same
+   * window from the Legacy Surveys' cutout service, which answers in under a
+   * second. Infrared like SPHEREx, but another survey, and said so.
+   */
+  function showStandIn(s) {
+    const img = $('stage-standin');
+    img.onload = () => {
+      if (subject !== s || $('stage-frame').dataset.state !== 'reading') return;
+      $('stage-frame').dataset.state = 'standin';
+      caption(t('stage.standIn'));
+    };
+    img.src = standInUrl(s.ra, s.dec, FIRST_DEG);
+  }
+
+  /**
+   * Read the frame live: the visits over the place from the frame index; the
+   * first two read at once, each for a 2′ window round the place (a third of
+   * the rows a 6′ window costs) and without the pipeline's flag plane (its
+   * header, pointers and heap are as many bytes again), the first to arrive
+   * shown and the other let go. Then the same visit is read again for the
+   * whole 6′ window with its flagged pixels masked, behind the picture
+   * already shown, and takes its place.
+   */
   async function readLive(s, signal) {
     $('stage-frame-img').hidden = true;
     live.hidden = false;
-    live.getContext('2d').clearRect(0, 0, FRAME_PX, FRAME_PX);
+    live.getContext('2d').clearRect(0, 0, live.width, live.height);
     $('stage-frame').dataset.state = 'reading';
     caption(t('stage.reading'));
-    writeFoot(FRAME_DEG);
+    writeFoot(FIRST_DEG);
+    showStandIn(s);
     try {
       const { frames } = await searchFrames({ ra: s.ra, dec: s.dec }, { signal });
       // A moving body is where it is only on its day: its visit in any band.
       let visits = groupVisits(frames, { ra: s.ra, dec: s.dec, band: s.mjd == null ? s.band : 'all' });
-      if (!visits.length) visits = groupVisits(frames, { ra: s.ra, dec: s.dec });
+      if (!visits.length && s.mjd == null) visits = groupVisits(frames, { ra: s.ra, dec: s.dec });
       if (signal.aborted) return;
-      if (!visits.length) {
-        $('stage-frame').dataset.state = 'none';
-        caption(t('stage.noFrames'));
-        return;
-      }
-      const grid = new TangentGrid(s.ra, s.dec, FRAME_DEG, FRAME_PX, FRAME_PX);
-      const first = pickVisit(visits, s.mjd);
-      // A moving body is between the marks only on its own day: no other visit will do.
-      const tries = s.mjd == null ? [first, ...visits.filter((v) => v !== first)].slice(0, 3)
-        : visits.filter((v) => Math.abs(v.mjd - s.mjd) <= SAME_DAY).slice(0, 3);
-      if (!tries.length) {
-        $('stage-frame').dataset.state = 'none';
-        caption(t('stage.noFrames'));
-        return;
-      }
-      for (const visit of tries) {
-        const stamp = await loadStamp(toS3(visit.url), grid, { signal, minCoverage: 0.9 }).catch(() => null);
-        if (signal.aborted) return;
-        if (!stamp) continue;
-        const ctx = live.getContext('2d');
-        const picture = ctx.createImageData(FRAME_PX, FRAME_PX);
-        const { lo, hi } = limitsFromSorted(sortedFinite(stamp.data));
-        paint(picture, stamp.data, rampFromToken(document.documentElement, '--cmap-deep'), {
-          lo, hi, stretch: 'asinh', blankAlpha: 255, quality: stamp.quality,
-        });
-        ctx.putImageData(picture, 0, 0);
-        $('stage-frame').dataset.state = 'shown';
-        caption(t('stage.frameTopLive', {
-          name: s.short, band: visit.band, date: formatDay(new Date(`${visit.iso}Z`), { year: true }), n: visits.length,
-        }));
-        return;
-      }
-      $('stage-frame').dataset.state = 'none';
-      caption(t('stage.failed'));
+      const tries = candidates(visits, s.mjd);
+      if (!tries.length) return say('none', t('stage.noFrames'));
+      const first = await firstOf(tries, s, signal);
+      if (signal.aborted) return;
+      if (!first) return say('none', t('stage.failed'));
+      paintStamp(first.stamp, FIRST_PX);
+      $('stage-frame').dataset.state = 'shown';
+      caption(t('stage.frameTopLive', {
+        name: s.short, band: first.visit.band, date: formatDay(new Date(`${first.visit.iso}Z`), { year: true }), n: visits.length,
+      }));
+      // The whole window, from the same visit: its header is held, so only its rows are read.
+      const wide = await loadStamp(toS3(first.visit.url), new TangentGrid(s.ra, s.dec, FRAME_DEG, FRAME_PX, FRAME_PX), { signal, minCoverage: 0.9 })
+        .catch(() => null);
+      if (signal.aborted || !wide) return;
+      paintStamp(wide, FRAME_PX);
+      writeFoot(FRAME_DEG);
     } catch {
-      if (signal.aborted) return;
-      $('stage-frame').dataset.state = 'none';
-      caption(t('stage.failed'));
+      if (!signal.aborted) say('none', t('stage.failed'));
     }
+  }
+
+  function say(state, words) {
+    $('stage-frame').dataset.state = state;
+    caption(words);
+  }
+
+  /**
+   * Whichever of the visits arrives first, read at the same moment, each on
+   * its own leash: the rest are let go once one is in. Null if none could be.
+   */
+  function firstOf(tries, s, signal) {
+    const grid = new TangentGrid(s.ra, s.dec, FIRST_DEG, FIRST_PX, FIRST_PX);
+    const leashes = tries.map(() => new AbortController());
+    const letGo = () => leashes.forEach((l) => l.abort());
+    signal.addEventListener('abort', letGo, { once: true });
+    return new Promise((done) => {
+      let left = tries.length;
+      tries.forEach((visit, k) => {
+        loadStamp(toS3(visit.url), grid, { signal: leashes[k].signal, minCoverage: 0.9, flags: false })
+          .then((stamp) => {
+            if (!stamp) throw new Error('no cover');
+            letGo();
+            done({ stamp, visit });
+          })
+          .catch(() => {
+            left -= 1;
+            if (!left) done(null);
+          });
+      });
+    });
   }
 
   return {

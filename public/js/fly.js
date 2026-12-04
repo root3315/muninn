@@ -1733,6 +1733,24 @@ function keptFrame(field) {
   return meta ? { src: `img/fields/${field}.png`, band: meta.band, iso: meta.iso, fovArcmin: meta.fovArcmin } : null;
 }
 
+/**
+ * The stamps baked for the places the stage opens most (tools/bake-fly-stamps.mjs),
+ * by name: the nearest dwarfs, the brightest small bodies, the targets.
+ */
+let bakedStamps = null;
+async function loadStamps() {
+  try {
+    const res = await fetchData('data/fly/stamps.json');
+    if (res.ok) bakedStamps = (await res.json()).stamps;
+  } catch { /* every frame read live */ }
+}
+
+/** A place's baked stamp as the stage takes a kept frame, or null. */
+function bakedFrame(name) {
+  const b = bakedStamps?.[name];
+  return b ? { src: `img/stage/${b.file}`, band: b.band, iso: b.iso, fovArcmin: b.fovArcmin } : null;
+}
+
 const round50 = (k) => fmt(Math.round(k / 50) * 50, 0);
 
 /**
@@ -1742,7 +1760,7 @@ const round50 = (k) => fmt(Math.round(k / 50) * 50, 0);
  * the sky, or null.
  */
 function stageSubject(s, i, title, sky) {
-  const base = { name: title, short: title, ra: sky?.ra ?? null, dec: sky?.dec ?? null, band: 'D2', kept: null, map: null };
+  const base = { name: title, short: title, ra: sky?.ra ?? null, dec: sky?.dec ?? null, band: 'D2', kept: bakedFrame(title), map: null };
   if (s.dwarf) {
     const type = cloud.type[s.dwarf.k];
     const teff = teffOf(type);
@@ -1801,7 +1819,7 @@ function stageSubject(s, i, title, sky) {
     const kelvin = temperatureOf(stars.bv[i]);
     const target = DESTINATIONS.includes(s.key);
     return {
-      ...base, kept: keptFrame(FIELD_OF_HIP.get(stars.hip[i])),
+      ...base, kept: keptFrame(FIELD_OF_HIP.get(stars.hip[i])) ?? base.kept,
       portrait: portraitOf({ kind: 'star', kelvin, name: title }),
       honesty: t('stage.honestStar'), numbers: t('stage.numStar', { k: round50(kelvin) }),
       badge: t(target ? 'stage.badgeTarget' : 'stage.badgeStar'), tone: target ? 'target' : 'known', blurb: '',
@@ -4889,6 +4907,7 @@ function sayCounts() {
       gcns && t('fly.sourceGcns', { n: fmt(gcns.count, 0) }),
       gaiaFar && t('fly.sourceGaia', { n: fmt(gaiaFar.count, 0) }),
       t('fly.sourceGalaxies'),
+      t('fly.sourceStandIn'),
     ].filter(Boolean).join(' · ');
   }
 }
@@ -4938,6 +4957,7 @@ if (!space) {
   loadSystems().finally(loaded('planets'));
   loadFamily();
   loadFieldThumbs();
+  loadStamps();
   loadMotion();
   loadDwarfs();
   loadBodies();

@@ -1,6 +1,6 @@
 // What the card pictures share: their size, their grey ramp, and how one
 // reprojected SPHEREx frame becomes PNG bytes.
-import { sortedFinite, limitsFromSorted, paint, ramp } from '../public/js/render.js';
+import { sortedFinite, limitsFromSorted, cutoutLimits, CUTOUT_SOFTENING, paint, ramp } from '../public/js/render.js';
 import { encodePNG } from './png.mjs';
 
 export const SIZE = 280;
@@ -27,4 +27,22 @@ export function toPNG(stamp) {
     rgb[i] = rgba.data[p]; rgb[i + 1] = rgba.data[p + 1]; rgb[i + 2] = rgba.data[p + 2];
   }
   return encodePNG(rgb, SIZE, SIZE);
+}
+
+/**
+ * A small cutout round one object as PNG bytes, `size` pixels square, cut as
+ * survey cutouts are (render.js's cutoutLimits): the sky's grain and the
+ * field round a bright star kept, not crushed to black and white.
+ */
+export function toCutoutPNG(stamp, size) {
+  const rgba = { data: new Uint8ClampedArray(size * size * 4), width: size, height: size };
+  const { lo, hi } = cutoutLimits(sortedFinite(stamp.data));
+  paint(rgba, stamp.data, GREY, {
+    lo, hi, stretch: 'asinh', softening: CUTOUT_SOFTENING, blank: GREY.slice(0, 3), blankAlpha: 255, quality: stamp.quality,
+  });
+  const rgb = new Uint8Array(size * size * 3);
+  for (let i = 0, p = 0; i < rgb.length; i += 3, p += 4) {
+    rgb[i] = rgba.data[p]; rgb[i + 1] = rgba.data[p + 1]; rgb[i + 2] = rgba.data[p + 2];
+  }
+  return encodePNG(rgb, size, size);
 }
