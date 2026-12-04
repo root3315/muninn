@@ -3504,6 +3504,11 @@ function galaxyRings(eye) {
  */
 function placeGalaxy(gain) {
   const box = $('gal-labels');
+  // From out in the model, the stars' and planets' names would all sit on the Sun.
+  const far = gain > 0.3;
+  for (const id of ['labels', 'marks', 'sys-labels', 'scale-labels', 'pick-labels']) {
+    if ($(id).hasAttribute('data-far') !== far) $(id).toggleAttribute('data-far', far);
+  }
   const rings = galFrame ? smooth(RINGS_FROM_PC, RINGS_FULL_PC, len(cam.eye)) : 0;
   setHidden(box, rings < 0.05);
   setHidden($('gal-note'), gain < 0.05);

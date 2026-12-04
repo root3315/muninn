@@ -336,3 +336,4 @@
 .fly-gal__tag--ring { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
 .fly-gal__note { inset-block-end: calc(var(--dock-space, 12rem) + var(--space-sm) + 2.25rem); }
 .fly-scale__chip[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); box-shadow: none; }
+.fly-labels[data-far] { visibility: hidden; }
