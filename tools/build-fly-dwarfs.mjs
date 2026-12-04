@@ -9,8 +9,10 @@
  * (Gaia, or the sheet's own compilation) or, where no parallax is measured,
  * estimated from the dwarf's brightness in one band (W2 mostly, else K or J)
  * and the absolute magnitude its type gives; the sheet says which, and so
- * does the flight. A dwarf with no distance or no spectral type is left out:
- * it could be placed nowhere, or coloured by nothing.
+ * does the flight. Its proper motion and, for about a fifth, its radial
+ * velocity draw its path through space. A dwarf with no distance or no
+ * spectral type is left out: it could be placed nowhere, or coloured by
+ * nothing.
  *
  *   node tools/build-fly-dwarfs.mjs   →   public/data/fly/dwarfs.bin   (cloud.js packs and reads it)
  *                                     →   public/data/fly/dwarfs.json  (names, types as written, distance errors)
@@ -67,7 +69,8 @@ const text = (s) => (s && s !== 'null' ? s.trim() : '');
  * One of the sheet's rows, by its column names, as the flight needs it; null
  * for a dwarf with no distance, no position or no type. The type as written
  * is the one its number came from: optical for most M and L dwarfs,
- * infrared for T and Y.
+ * infrared for T and Y. Its motion, the sheet's adopted proper motion
+ * (µα·cos δ, µδ) and radial velocity, is NaN where the sheet has none.
  */
 export function dwarfOf(r) {
   const ra = number(r.ra_j2000_formula);
@@ -79,7 +82,10 @@ export function dwarfOf(r) {
   const optical = number(r.sptnum_opt_formula) === number(r.sptnum_formula);
   const written = (optical ? text(r.spt_opt) : text(r.spt_ir)) || text(r.spt_opt) || text(r.spt_ir);
   const err = number(r.disterr_formula);
-  return { name: text(r.name), spt: written, ra, dec, pc, err: Number.isFinite(err) ? err : null, type, basis };
+  return {
+    name: text(r.name), spt: written, ra, dec, pc, err: Number.isFinite(err) ? err : null, type, basis,
+    pmra: number(r.pmra_formula), pmdec: number(r.pmdec_formula), rv: number(r.rv_formula),
+  };
 }
 
 async function main() {

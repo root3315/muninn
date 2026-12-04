@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   packDwarfs, readDwarfs, DWARF_BYTES, typeColour, CLASS_INK, ringLabelAlpha, dwarfPointPx, dwarfLayerGain,
   orbitPose, orbitOfView, angleBetween, flightAt, stopFor, nearestOnScreen, PITCH_LIMIT,
+  teffOf, dwarfInk, dwarfVelocity, arrivalView,
 } from '../public/js/fly/cloud.js';
 import { galacticFrame } from '../public/js/fly/galaxy.js';
 import { direction } from '../public/js/gate.js';
@@ -16,8 +17,8 @@ const frame = galacticFrame(direction(266.405, -28.936), direction(192.8595, 27.
 
 test('a packed dwarf reads back where its RA, Dec and distance put it', () => {
   const rows = [
-    { ra: 133.8183, dec: -7.2477, pc: 2.278, type: 34, basis: 'plx' },
-    { ra: 0.0432, dec: 11.602, pc: 96, type: 21.5, basis: 'W2' },
+    { ra: 133.8183, dec: -7.2477, pc: 2.278, type: 34, basis: 'plx', pmra: -8123.7, pmdec: 673.2, rv: NaN },
+    { ra: 0.0432, dec: 11.602, pc: 96, type: 21.5, basis: 'W2', pmra: 12, pmdec: -3, rv: 21.5 },
   ];
   const bytes = packDwarfs(rows);
   assert.equal(bytes.byteLength, rows.length * DWARF_BYTES);
@@ -29,6 +30,8 @@ test('a packed dwarf reads back where its RA, Dec and distance put it', () => {
   assert.ok(near(d.pc[1], 96, 1e-4));
   assert.deepEqual([...d.type], [34, 21.5]);
   assert.deepEqual([...d.basis], [0, 1]);
+  assert.ok(near(d.pm[0], -8123.7, 1e-3) && near(d.pm[3], -3, 1e-6));
+  assert.ok(Number.isNaN(d.rv[0]) && near(d.rv[1], 21.5, 1e-6));
 });
 
 test('the shipped file holds every dwarf its names list does, each with a distance', () => {
@@ -57,6 +60,7 @@ test('a sheet row becomes a dwarf only with a place, a type and a distance', () 
   assert.equal(young.spt, 'T1.5');
   assert.equal(young.basis, 'W2');
   assert.equal(young.err, 14);
+  assert.ok(Number.isNaN(young.pmra) && Number.isNaN(young.rv));
   // A subdwarf's number is negative in the sheet; its class is the same.
   assert.equal(esd.type, 10);
   assert.equal(esd.basis, 'K');
@@ -141,4 +145,53 @@ test('the nearest point on the screen within the radius is the one picked', () =
   const pts = [{ x: 10, y: 10 }, null, { x: 14, y: 10 }, { x: 40, y: 40 }];
   assert.equal(nearestOnScreen(pts.length, (k) => pts[k], 13, 10, 9), 2);
   assert.equal(nearestOnScreen(pts.length, (k) => pts[k], 25, 25, 9), -1);
+});
+
+test('temperature from type follows Filippazzo et al. 2015, and stops at its ends', () => {
+  // L0 about 2250 K, T0 about 1250 K, T8 about 680 K.
+  assert.ok(near(teffOf(10).kelvin, 2249, 2));
+  assert.ok(near(teffOf(20).kelvin, 1247, 2));
+  assert.ok(near(teffOf(28).kelvin, 680, 5));
+  assert.equal(teffOf(10).below, false);
+  // A Y dwarf is only said to be colder than T9; an early M takes M6's.
+  assert.equal(teffOf(34).below, true);
+  assert.equal(teffOf(34).kelvin, teffOf(29).kelvin);
+  assert.equal(teffOf(3).kelvin, teffOf(6).kelvin);
+});
+
+test('a hotter dwarf is drawn brighter and yellower, a cold one dim and red', () => {
+  const l0 = dwarfInk(2250);
+  const t5 = dwarfInk(1000);
+  const y = dwarfInk(450);
+  assert.ok(l0[0] > t5[0] && t5[0] > y[0]);
+  assert.ok(l0[1] / l0[0] > t5[1] / t5[0]);
+  assert.equal(y[2], 0);
+  assert.ok(y[0] <= 0.12 + 1e-9 && y[1] === 0);
+});
+
+test('a dwarf’s velocity is its proper motion across the sky, and its radial velocity along the line of sight', () => {
+  const p = direction(40, 20).map((c) => c * 10);
+  const d = 10;
+  // 1″ a year at 10 pc is 10 AU a year, 47.4 km/s.
+  const v = dwarfVelocity(p, 1000, 0, NaN);
+  assert.ok(near(len(v), d * Math.PI / 180 / 3600, 1e-15));
+  assert.ok(near(dot(v, p), 0, 1e-15));
+  const r = dwarfVelocity(p, 0, 0, 100);
+  // 100 km/s outward is 1.02e-4 pc a year.
+  assert.ok(near(dot(r, p) / d, 100 * 3.15576e7 / 3.0856775814913673e13, 1e-12));
+});
+
+test('the camera rests by a dwarf on the far side from the Sun, the Sun in view beside it', () => {
+  const p = [30, -10, 5];
+  const side = [1, 3, 0].map((c) => c / Math.hypot(1, 3, 0));
+  const out = p.map((c) => c / len(p));
+  const across = side.map((c, j) => c - out[j] * dot(side, out));
+  const s = across.map((c) => c / len(across));
+  const angle = 25 * Math.PI / 180;
+  const { eye, F } = arrivalView(p, 1e-8, angle, s);
+  assert.ok(near(len(eye.map((c, j) => c - p[j])), 1e-8, 1e-12));
+  F.forEach((c, j) => assert.ok(near(c, (p[j] - eye[j]) / 1e-8, 1e-6)));
+  // The Sun, seen from there, is the given angle from the dwarf.
+  const toSun = eye.map((c) => -c / len(eye));
+  assert.ok(near(Math.acos(dot(toSun, F)), angle, 1e-6));
 });

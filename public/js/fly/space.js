@@ -399,11 +399,15 @@ uniform vec3 uF;
 uniform vec2 uFocal;
 uniform float uSize;
 uniform float uGain;
+// Nearer than this, parsecs, a dot is left out: the dwarf the camera has come
+// to is drawn as a sphere, from exact coordinates, and its point would sit
+// beside it.
+uniform float uClear;
 out vec4 vCol;
 void main() {
   vec3 rel = aPos - uEye;
   float z = dot(rel, uF);
-  if (z <= 1e-3 * length(rel)) {
+  if (z <= 1e-3 * length(rel) || length(rel) < uClear) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
     return;
@@ -412,6 +416,8 @@ void main() {
   gl_PointSize = uSize;
   vCol = vec4(aCol.rgb, aCol.a * uGain);
 }`;
+
+const DWARF_CLEAR_PC = 1e-3;
 
 const DWARF_FS = `#version 300 es
 precision mediump float;
@@ -690,6 +696,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
         gl.uniform2fv(dwarfProg.u.Focal, focal);
         gl.uniform1f(dwarfProg.u.Size, dwarfPx * dpr);
         gl.uniform1f(dwarfProg.u.Gain, dwarfGain);
+        gl.uniform1f(dwarfProg.u.Clear, DWARF_CLEAR_PC);
         gl.bindVertexArray(dwarfs.vao);
         gl.drawArrays(gl.POINTS, 0, dwarfs.count);
       }
