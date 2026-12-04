@@ -21,6 +21,8 @@ import { stageLayout, frameWidth } from './stagecalc.js';
 /** The live frame's window: a tenth of a degree, 6′, as the front page's card. */
 const FRAME_DEG = 0.1;
 const FRAME_PX = 280;
+/** How far from a moving body's day, days, a visit may be and still show it. */
+const SAME_DAY = 1;
 const $ = (id) => document.getElementById(id);
 
 /**
@@ -103,7 +105,15 @@ export function createStage(canvas) {
       }
       const grid = new TangentGrid(s.ra, s.dec, FRAME_DEG, FRAME_PX, FRAME_PX);
       const first = pickVisit(visits, s.mjd);
-      for (const visit of [first, ...visits.filter((v) => v !== first)].slice(0, 3)) {
+      // A moving body is between the marks only on its own day: no other visit will do.
+      const tries = s.mjd == null ? [first, ...visits.filter((v) => v !== first)].slice(0, 3)
+        : visits.filter((v) => Math.abs(v.mjd - s.mjd) <= SAME_DAY).slice(0, 3);
+      if (!tries.length) {
+        $('stage-frame').dataset.state = 'none';
+        caption(t('stage.noFrames'));
+        return;
+      }
+      for (const visit of tries) {
         const stamp = await loadStamp(toS3(visit.url), grid, { signal, minCoverage: 0.9 }).catch(() => null);
         if (signal.aborted) return;
         if (!stamp) continue;
@@ -161,5 +171,7 @@ export function createStage(canvas) {
     },
     place,
     isOpen: () => Boolean(subject),
+    pause: () => portrait?.pause(),
+    resume: () => portrait?.resume(),
   };
 }
