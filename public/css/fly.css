@@ -337,3 +337,57 @@
 .fly-gal__note { inset-block-end: calc(var(--dock-space, 12rem) + var(--space-sm) + 2.25rem); }
 .fly-scale__chip[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); box-shadow: none; }
 .fly-labels[data-far] { visibility: hidden; }
+
+/* The dwarfs' cloud. The challenge's targets: a filled dot in the targets'
+   colour with a faint rim, named when near enough or pointed at; the dot
+   answers a press over twenty pixels round it. */
+.fly-cloud-mark {
+  position: absolute; inset-inline-start: 0; inset-block-start: 0;
+  display: flex; align-items: center; gap: var(--space-2xs);
+  padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--color-ink); font: inherit; font-size: var(--text-xs); white-space: nowrap;
+  pointer-events: auto; will-change: transform;
+}
+.fly-cloud-mark[hidden] { display: none; }
+.fly-cloud-mark__dot {
+  position: relative; flex: none; inline-size: 8px; block-size: 8px; margin: -4px 0 0 -4px;
+  border-radius: 50%; background: var(--color-counter); box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.25);
+}
+.fly-cloud-mark__dot::before { content: ''; position: absolute; inset: -6px; }
+.fly-cloud-mark .fly-label__name { display: none; margin-block-start: -4px; }
+#cloud-marks[data-named] .fly-label__name,
+.fly-cloud-mark:hover .fly-label__name,
+.fly-cloud-mark:focus-visible .fly-label__name { display: inline; }
+.fly-cloud-mark:hover .fly-label__name { color: var(--color-counter); }
+
+/* What the dots are: top left, clear of the card at the right; folded on a phone. */
+.fly-legend {
+  position: absolute; inset-inline-start: var(--edge); inset-block-start: var(--edge);
+  max-inline-size: min(18rem, calc(100% - 2 * var(--edge)));
+  padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-lg);
+  background: var(--gate-veil-deep);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: var(--text-xs); color: var(--color-muted);
+}
+.fly-legend[hidden] { display: none; }
+.fly-legend summary { cursor: pointer; color: var(--color-ink); font-weight: 600; }
+.fly-legend__list { margin: var(--space-xs) 0 0; padding: 0; list-style: none; display: grid; gap: var(--space-3xs); }
+.fly-legend__list li { display: flex; align-items: center; gap: var(--space-xs); line-height: 1.35; }
+.fly-legend__dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dot); }
+.fly-legend__dot--estimated { opacity: 0.6; }
+.fly-legend__dot--target { background: var(--color-counter); box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.25); }
+.fly-legend__foot { margin: var(--space-xs) 0 0; font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
+
+/* The dwarf under the pointer: its name, type and distance, and what a press does. */
+.fly-tip {
+  position: absolute; inset-inline-start: 0; inset-block-start: 0; z-index: 2;
+  display: grid; gap: var(--space-3xs); max-inline-size: 16rem;
+  padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-md);
+  background: var(--gate-veil-deep); box-shadow: inset 0 0 0 1px var(--color-rule);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  pointer-events: none; will-change: transform;
+}
+.fly-tip[hidden] { display: none; }
+.fly-tip__name { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
+.fly-tip__fact { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
+.fly-tip__go { font-size: var(--text-2xs); color: var(--color-accent); }

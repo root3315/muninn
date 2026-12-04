@@ -385,6 +385,48 @@ void main() {
   outColour = vec4(vCol * a, 0.0);
 }`;
 
+// The ultracool dwarfs (cloud.js): every dot one size on the screen whatever
+// its distance, so the cloud's depth is read as it turns, not from sizes.
+// A hard core, whitened, in a soft halo of the class's colour: added, as
+// starlight is, so where they crowd they brighten.
+const DWARF_VS = `#version 300 es
+in vec3 aPos;
+in vec4 aCol;
+uniform vec3 uEye;
+uniform vec3 uR;
+uniform vec3 uU;
+uniform vec3 uF;
+uniform vec2 uFocal;
+uniform float uSize;
+uniform float uGain;
+out vec4 vCol;
+void main() {
+  vec3 rel = aPos - uEye;
+  float z = dot(rel, uF);
+  if (z <= 1e-3 * length(rel)) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  gl_Position = vec4(dot(rel, uR) / z * uFocal.x, dot(rel, uU) / z * uFocal.y, 0.0, 1.0);
+  gl_PointSize = uSize;
+  vCol = vec4(aCol.rgb, aCol.a * uGain);
+}`;
+
+const DWARF_FS = `#version 300 es
+precision mediump float;
+in vec4 vCol;
+out vec4 outColour;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  float core = 1.0 - smoothstep(0.14, 0.24, r2);
+  float halo = exp(-r2 * 4.0) * 0.4;
+  vec3 c = mix(vCol.rgb, vec3(1.0), 0.45) * core + vCol.rgb * halo;
+  outColour = vec4(c * vCol.a, 0.0);
+}`;
+
 function compile(gl, vs, fs, attributes = []) {
   const program = gl.createProgram();
   attributes.forEach((name, i) => gl.bindAttribLocation(program, i, name));
@@ -427,6 +469,8 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
   const nearProg = compile(gl, SKY_VS, NEAR_FS);
   const galaxyProg = compile(gl, GALAXY_VS, GALAXY_FS, ['aPos', 'aCol']);
   let galaxy = null;
+  const dwarfProg = compile(gl, DWARF_VS, DWARF_FS, ['aPos', 'aCol']);
+  let dwarfs = null;
   const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
 
   const vao = gl.createVertexArray();
@@ -534,6 +578,20 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       galaxy = { vao, count: pos.length / 3 };
     },
 
+    /** The dwarfs' points, { pos, col }: three numbers a dot for its place, four for its colour and brightness. */
+    setDwarfs({ pos, col }) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      for (const [i, data, size] of [[0, pos, 3], [1, col, 4]]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, size, gl.FLOAT, false, 0, 0);
+      }
+      gl.bindVertexArray(null);
+      dwarfs = { vao, count: pos.length / 3 };
+    },
+
     setLiveLines(data, ink, name = 'system') {
       if (!data || !data.length) { delete live[name]; return; }
       if (!liveBufs[name]) {
@@ -576,9 +634,10 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
      * Where it shows, this canvas is clear, its own band is left out, and
      * the catalogue's stars are dimmed to the same degree: the survey is the
      * picture of them seen from the Sun, the stars in 3-D the picture from
-     * anywhere else.
+     * anywhere else. starDim, 0 to 1, quiets the catalogue's stars further,
+     * behind the dwarfs' cloud.
      */
-    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1 }) {
+    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1, dwarfPx = 0, dwarfGain = 0, starDim = 0 }) {
       const { w, h, dpr } = fit();
       const fy = 1 / Math.tan((fov * Math.PI) / 360);
       const focal = [fy * (h / w), fy];
@@ -620,11 +679,26 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
         gl.drawArrays(gl.POINTS, 0, galaxy.count);
       }
 
+      if (dwarfs && dwarfGain > 0.001) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.useProgram(dwarfProg.program);
+        gl.uniform3fv(dwarfProg.u.Eye, eye);
+        gl.uniform3fv(dwarfProg.u.R, R);
+        gl.uniform3fv(dwarfProg.u.U, U);
+        gl.uniform3fv(dwarfProg.u.F, F);
+        gl.uniform2fv(dwarfProg.u.Focal, focal);
+        gl.uniform1f(dwarfProg.u.Size, dwarfPx * dpr);
+        gl.uniform1f(dwarfProg.u.Gain, dwarfGain);
+        gl.bindVertexArray(dwarfs.vao);
+        gl.drawArrays(gl.POINTS, 0, dwarfs.count);
+      }
+
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.useProgram(starProg.program);
       gl.uniform1i(starProg.u.Stored, Math.min(stored, 2147483647));
-      gl.uniform1f(starProg.u.StarGain, 1 - survey);
+      gl.uniform1f(starProg.u.StarGain, (1 - survey) * (1 - starDim));
       gl.uniform3fv(starProg.u.Eye, eye);
       gl.uniform3fv(starProg.u.R, R);
       gl.uniform3fv(starProg.u.U, U);

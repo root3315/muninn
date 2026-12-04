@@ -21,6 +21,7 @@
 <link rel="modulepreload" href="js/fly/solar.js">
 <link rel="modulepreload" href="js/fly/relief.js">
 <link rel="modulepreload" href="js/fly/orbits.js">
+<link rel="modulepreload" href="js/fly/cloud.js">
 <link rel="modulepreload" href="js/exovision.js">
 <link rel="modulepreload" href="js/catalog.js">
 <link rel="modulepreload" href="js/datafiles.js">
@@ -110,12 +111,28 @@
   <div class="fly-labels fly-gal" id="gal-labels" hidden>
     <span class="fly-gal__tag fly-gal__tag--sun" id="gal-sun"><span data-i18n="fly.youHere"></span></span>
     <span class="fly-gal__tag" id="gal-centre" data-i18n="fly.galCentreTag"></span>
-    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-0" data-i18n="fly.ring10"></span>
-    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-1" data-i18n="fly.ring100"></span>
-    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-2" data-i18n="fly.ring1k"></span>
-    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-3" data-i18n="fly.ring10k"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-0" data-i18n="fly.ring25"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-1" data-i18n="fly.ring50"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-2" data-i18n="fly.ring100"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-3" data-i18n="fly.ring250"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-4" data-i18n="fly.ring1k"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-5" data-i18n="fly.ring10k"></span>
   </div>
   <p class="fly-note fly-gal__note" id="gal-note" hidden data-i18n="fly.galModel"></p>
+
+  <!-- The dwarfs' cloud: the targets marked in it, what its dots are, and the one under the pointer. -->
+  <div class="fly-labels" id="cloud-marks" hidden></div>
+  <div class="fly-labels"><span class="fly-centre fly-centre--point" id="cloud-focus" hidden></span></div>
+  <details class="fly-legend" id="cloud-legend" open hidden>
+    <summary data-i18n="fly.legendH"></summary>
+    <ul class="fly-legend__list" id="cloud-legend-list"></ul>
+    <p class="fly-legend__foot" id="cloud-legend-foot"></p>
+  </details>
+  <div class="fly-tip" id="cloud-tip" hidden role="tooltip">
+    <strong class="fly-tip__name" id="cloud-tip-name"></strong>
+    <span class="fly-tip__fact" id="cloud-tip-fact"></span>
+    <span class="fly-tip__go" data-i18n="fly.tipGo"></span>
+  </div>
 
   <!-- Three rows: how far out to stand; where to go; then what to show, the clock and where you are. -->
   <section class="as-dock fly-dock" id="dock">
