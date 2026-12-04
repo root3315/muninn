@@ -317,37 +317,18 @@ export class Gate {
    */
   constructor(canvas, { onPick, onName, onSurvey = () => {}, onStepOut = null }) {
     this.canvas = canvas;
-    // The band on the GPU, under this canvas, where WebGL 2 can be had; then
-    // this canvas is clear between the stars so the band shows through it.
-    // Best of all, SPHEREx's own sky: the whole-sky renderer, under this
-    // canvas, from this camera. It shows the stars as SPHEREx saw them, so
-    // the catalogue is then only for naming and pointing, not drawn.
-    this.skySurvey = createSurveySky(canvas, {
-      onFirstSky: () => {
-        this.surveyCube = true;
-        this.cubeAt = performance.now();
-        this.canvas.closest('.gate')?.classList.add('gate--cube');
-        // The rings wait for this; a sky standing still would not draw them.
-        this.requestDraw();
-        this.onSurvey();
-      },
-    });
-    // Under it, the Milky Way as one picture (430 KB, drawn by the GPU): there
-    // from the first second, while SPHEREx's own sky is still arriving, so the
-    // page never opens on black.
+    // The Milky Way as one picture (430 KB, drawn by the GPU) under this
+    // canvas, where WebGL 2 can be had; this canvas is then clear between the
+    // stars so the band shows through it.
     this.bandLayer = createBandLayer(canvas);
     // The picture waits, unseen, for the real Milky Way; the opening poster
     // stands until then, and nothing invented is shown in between.
     this.canvas.previousElementSibling?.classList.add('gate__band--wait');
-    if (this.skySurvey && this.bandLayer) {
-      // The picture under the survey's layer, and the survey's layer fading in over it.
-      const band = this.canvas.previousElementSibling;
-      const survey = band.previousElementSibling;
-      survey.before(band);
-      survey.classList.add('gate__band--survey');
-    }
-    this.fovMin = this.skySurvey ? FOV_MIN_SURVEY : FOV_MIN;
-    this.ctx = canvas.getContext('2d', { alpha: Boolean(this.skySurvey || this.bandLayer) });
+    /** SPHEREx's own sky, made the first time it is asked for. */
+    this.skySurvey = null;
+    this.cube = false;
+    this.fovMin = FOV_MIN;
+    this.ctx = canvas.getContext('2d', { alpha: true });
     this.onPick = onPick;
     this.onName = onName;
     this.onSurvey = onSurvey;
@@ -396,6 +377,39 @@ export class Gate {
 
     this.readTheme();
     this.bindPointer();
+  }
+
+  /**
+   * The sky behind the stars: the catalogue over the Milky Way picture, or
+   * SPHEREx's own all-sky cube. The cube shows the stars as SPHEREx saw
+   * them, so the catalogue is then only for naming and pointing, not drawn.
+   * It is made the first time it is asked for, and only then fetches tiles.
+   * Returns whether the cube is on (false where WebGL 2 cannot be had).
+   */
+  setCube(on) {
+    if (on && !this.skySurvey) {
+      this.skySurvey = createSurveySky(this.canvas, {
+        onFirstSky: () => {
+          this.surveyCube = true;
+          this.cubeAt = performance.now();
+          if (this.cube) this.canvas.closest('.gate')?.classList.add('gate--cube');
+          // The rings wait for this; a sky standing still would not draw them.
+          this.requestDraw();
+          this.onSurvey();
+        },
+      });
+      // The picture under the survey's layer, and the survey's layer fading in over it.
+      if (this.skySurvey && this.bandLayer) {
+        const survey = this.canvas.previousElementSibling;
+        survey.classList.add('gate__band--survey');
+      }
+    }
+    this.cube = Boolean(on && this.skySurvey);
+    this.canvas.closest('.gate')?.classList.toggle('gate--cube', this.cube && Boolean(this.surveyCube));
+    this.fovMin = this.cube ? FOV_MIN_SURVEY : FOV_MIN;
+    if (this.cam.fov < this.fovMin) this.cam.fov = this.fovMin;
+    this.requestDraw();
+    return this.cube;
   }
 
   /* --------------------------------------------------------------- data */
@@ -877,7 +891,7 @@ export class Gate {
     this.trailMax = 0.22 * Math.max(width, height);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.skySurvey) {
+    if (this.cube) {
       ctx.clearRect(0, 0, width, height);
       this.skySurvey.draw({ ra: this.cam.ra, dec: this.cam.dec, fov: f ? f.fov : this.cam.fov, width: this.box.cssW, height: this.box.cssH });
       // Until the cube is up, the picture underneath stands in for it.
@@ -1193,7 +1207,7 @@ export class Gate {
         ctx.fillText(tgt.label, lx, y);
         // A deep field the cube leaves blank says so under its name, once the
         // cube is the sky: the hatched disc round it is not sky.
-        if (tgt.note && this.surveyCube) {
+        if (tgt.note && this.cube && this.surveyCube) {
           ctx.font = this.noteFont;
           if (tgt.noteFont !== this.noteFont) {
             tgt.noteFont = this.noteFont;
