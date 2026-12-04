@@ -4496,6 +4496,10 @@ const GAIA_SCALE = 0.1;
 /** Its dots' brightness and size: a ground for the dwarfs, not a rival to them. */
 const GCNS_GLOW = 0.13;
 const GCNS_PX = 2;
+/** Out from the Sun between these, parsecs, the 100 pc catalogue gives way to the bright stars alone. */
+const GCNS_FADE_PC = [150, 450];
+/** Out to here, parsecs, the bright stars are drawn at full strength; beyond, as the square root of the distance. */
+const GAIA_EVEN_PC = 250;
 
 async function loadGcns() {
   try {
@@ -4534,8 +4538,14 @@ function dotLayers(range) {
   if (!galaxiesAsked && range > GALAXIES_LOAD_PC) loadGalaxies();
   return [
     { name: 'bodies', px: BODY_PX, gain: bodiesNow() },
-    { name: 'gcns', px: GCNS_PX, gain: gaiaGain(range) },
-    { name: 'gaia', px: GCNS_PX, gain: gaiaGain(range) },
+    // The nearby catalogue stops at 100 pc, every star in it however faint:
+    // seen from much further out its edge reads as a white ball with a wall,
+    // a catalogue's limit and not the sky's. Further out, the bright stars
+    // that go on to 3.3 kpc are the even ground.
+    { name: 'gcns', px: GCNS_PX, gain: gaiaGain(range) * (1 - smooth(GCNS_FADE_PC[0], GCNS_FADE_PC[1], range)) },
+    // Seen from far off the bright stars crowd towards the Sun on the screen
+    // and their light piles up into a white core: quieter the further out.
+    { name: 'gaia', px: GCNS_PX, gain: gaiaGain(range) * Math.min(1, Math.sqrt(GAIA_EVEN_PC / range)) },
     { name: 'dwarfs', px: dwarfPointPx(range), gain: dwarfLayerGain(range), clear: DWARF_CLEAR_PC },
     { name: 'galaxies', px: 1, gain: smooth(GALAXIES_PC[0], GALAXIES_PC[1], range) },
   ];
