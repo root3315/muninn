@@ -949,7 +949,8 @@ function readout() {
   // the stars, it is a name from across the room and says nothing of here.
   setText($('read'), [
     t('fly.fromSun', { d: distanceText(fromSun) }),
-    speedText(shownSpeed),
+    // Turning round the cloud is not travelling: its speed would read as light speeds.
+    !cloud && speedText(shownSpeed),
     nearName && nearD < NEAREST_SAID_PC && t('fly.nearest', { name: nameOf(nearName), d: distanceText(nearD) }),
   ].filter(Boolean).join('  ·  '));
 }
@@ -1317,7 +1318,9 @@ function frame(now) {
   const galaxyGain = smooth(GALAXY_FROM_PC, GALAXY_FULL_PC, fromSun);
   proj = space.draw({
     ...basis(), fov: FOV, near, ir: view.ir, show: () => view.reach, survey: share,
-    galaxyGain, band: 1 - smooth(BAND_FROM_PC, BAND_GONE_PC, fromSun),
+    // The band is the Milky Way as seen from the Sun: orbiting the cloud from
+    // outside it, the dwarfs are the picture, and the band goes sooner.
+    galaxyGain, band: 1 - (cloud ? smooth(CLOUD_BAND_FROM_PC, CLOUD_BAND_GONE_PC, fromSun) : smooth(BAND_FROM_PC, BAND_GONE_PC, fromSun)),
     dwarfPx: dwarfPointPx(fromSun), dwarfGain: dwarfLayerGain(fromSun),
     starDim: cloud ? STARS_UNDER_CLOUD * smooth(10, 60, fromSun) : 0,
   });
@@ -3514,6 +3517,8 @@ const GALAXY_FROM_PC = 500;
 const GALAXY_FULL_PC = 3000;
 const BAND_FROM_PC = 400;
 const BAND_GONE_PC = 2000;
+const CLOUD_BAND_FROM_PC = 5;
+const CLOUD_BAND_GONE_PC = 30;
 /** Out past this, parsecs, the Sun is named and the rings round it (cloud.js's RINGS_LY) are drawn. */
 const RINGS_FROM_PC = 2;
 const RINGS_FULL_PC = 10;
@@ -3841,7 +3846,7 @@ const ESTIMATED_GAIN = 0.6;
  * Out among the dwarfs the Hipparcos stars, sixty thousand white points, would
  * drown them: from ten parsecs out to sixty they are quieted by this much.
  */
-const STARS_UNDER_CLOUD = 0.7;
+const STARS_UNDER_CLOUD = 0.92;
 
 /** The dwarfs and their names, loaded after the stars; the flight goes on without them if they fail. */
 async function loadDwarfs() {
@@ -4065,8 +4070,18 @@ function buildCloudMarks() {
     });
   $('cloud-marks').replaceChildren(...cloudMarks.map((m) => m.el));
   nameCloudMarks();
-  // On a phone the legend starts folded: the cloud is the thing to see.
-  if (matchMedia('(max-width: 640px)').matches) $('cloud-legend').open = false;
+}
+
+/**
+ * On a phone the legend starts folded: the cloud is the thing to see. Decided
+ * the first time it is shown, not at load: the front page loads this flight
+ * out of sight, where the page has no width and every screen looks narrow.
+ */
+let legendSized = false;
+function sizeLegendOnce() {
+  if (legendSized) return;
+  legendSized = true;
+  $('cloud-legend').open = !matchMedia('(max-width: 640px)').matches;
 }
 
 function nameCloudMarks() {
@@ -4093,6 +4108,7 @@ function placeCloud() {
   if (focus) setPlace($('cloud-focus'), focus);
   const shown = cloudShown() && range < 1500;
   setHidden($('cloud-legend'), !shown);
+  if (shown) sizeLegendOnce();
   if (!shown && hovered >= 0) showTip(-1);
   const marks = shown && range > CLOUD_MARKS_PC[0] && range < CLOUD_MARKS_PC[1];
   setHidden($('cloud-marks'), !marks);
