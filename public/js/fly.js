@@ -3535,6 +3535,8 @@ const RINGS_FROM_PC = 2;
 const RINGS_FULL_PC = 10;
 const RING_STEPS = 128;
 const RING_INK = [0.75, 0.82, 1, 0.3];
+/** A ring's name this near the Sun's tag, pixels, is left out. */
+const RING_CLEAR_PX = 40;
 
 const smooth = (a, b, x) => {
   const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -3593,18 +3595,23 @@ function placeGalaxy(gain) {
   box.style.opacity = String(rings);
   const b = basis();
   // A ring is named only at the ranges where it reads as a ring: not a speck
-  // round the Sun, not wider than the view.
+  // round the Sun, not wider than the view; and not beside a dwarf, whose
+  // disc its name would sit on.
+  const beside = Boolean(dwarfSphere());
   const spots = [
     ['gal-sun', [0, 0, 0], 1],
     ...(gain > 0.05 ? [['gal-centre', galFrame.centre, 1]] : []),
     ...RINGS_LY.map((ly, k) => {
       const r = ly / LY_PER_PC;
-      return [`gal-ring-${k}`, galFrame.out.map((c) => c * r), ringLabelAlpha(range, r)];
+      return [`gal-ring-${k}`, galFrame.out.map((c) => c * r), beside ? 0 : ringLabelAlpha(range, r)];
     }),
   ];
   setHidden($('gal-centre'), gain <= 0.05);
+  const sun = screenOf([0, 0, 0], b, proj);
   for (const [id, p, alpha] of spots) {
-    const at = alpha > 0.01 ? screenOf(p, b, proj) : null;
+    let at = alpha > 0.01 ? screenOf(p, b, proj) : null;
+    // A ring's name within a few letters of the Sun's tag would run into it.
+    if (at && sun && id.startsWith('gal-ring') && Math.hypot(at.x - sun.x, at.y - sun.y) < RING_CLEAR_PX) at = null;
     const el = $(id);
     setHidden(el, !at);
     if (!at) continue;
