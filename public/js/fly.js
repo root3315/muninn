@@ -1950,7 +1950,7 @@ addEventListener('message', (e) => {
 let pendingLook = null;
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.data?.type !== 'muninn:look') return;
-  const { ra, dec, key, fov, mark } = e.data;
+  const { ra, dec, key, fov, mark, scale } = e.data;
   // The front page's field, so the sky stays as it was on screen.
   if (Number.isFinite(fov)) {
     FOV = Math.max(FOV_RANGE[0], Math.min(FOV_RANGE[1], fov));
@@ -1968,11 +1968,13 @@ addEventListener('message', (e) => {
     heldFromSky = key;
     setTimeout(() => { if (heldFromSky === key) { keys.delete(key); heldFromSky = null; } }, 1500);
   }
+  const asked = SCALES.includes(scale) && scale !== 'sky' ? scale : null;
   if (!stars) {
-    pendingLook = { ra, dec, mark };
+    pendingLook = { ra, dec, mark, scale: asked };
     return;
   }
-  if (mark) showMark(ra, dec, mark);
+  if (asked) goScale(asked);
+  else if (mark) showMark(ra, dec, mark);
   else lookFromEarth(ra, dec);
 });
 
@@ -3835,7 +3837,8 @@ if (!space) {
   starCount = data.count;
   buildLabels();
   buildReach();
-  if (pendingLook?.mark) showMark(pendingLook.ra, pendingLook.dec, pendingLook.mark);
+  if (pendingLook?.scale) goScale(pendingLook.scale);
+  else if (pendingLook?.mark) showMark(pendingLook.ra, pendingLook.dec, pendingLook.mark);
   else if (pendingLook) lookFromEarth(pendingLook.ra, pendingLook.dec);
   loadSystems().finally(loaded('planets'));
   loadFamily();

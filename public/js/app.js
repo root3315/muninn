@@ -5219,6 +5219,9 @@ const GRID_KEY = 'muninn.skyGrid';
  */
 function wireSkyKeys() {
   $('gate-3d').addEventListener('click', () => openWorld('fly', gateLook(), getLanguage()));
+  for (const b of $('gate-scales').querySelectorAll('[data-scale]')) {
+    b.addEventListener('click', () => openWorld('fly', { ...gateLook(), scale: b.dataset.scale }, getLanguage()));
+  }
   const button = $('gate-grid');
   let on = false;
   try { on = localStorage.getItem(GRID_KEY) === '1'; } catch { /* private window */ }

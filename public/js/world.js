@@ -40,7 +40,7 @@ export function preloadWorld(kind, lang) {
 function aim(kind, look) {
   const { frame } = layers[kind];
   if (!look || !frame.contentWindow) return;
-  frame.contentWindow.postMessage({ type: 'muninn:look', ra: look.ra, dec: look.dec, fov: look.fov, key: look.key, mark: look.mark }, location.origin);
+  frame.contentWindow.postMessage({ type: 'muninn:look', ra: look.ra, dec: look.dec, fov: look.fov, key: look.key, mark: look.mark, scale: look.scale }, location.origin);
 }
 
 /**

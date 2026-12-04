@@ -116,6 +116,13 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)"/></svg>
     <span data-i18n="gate.explore3d"></span>
   </button>
+  <!-- The same flight, straight to a scale: the planets from above, the
+       stars round the Sun, the Milky Way from outside. -->
+  <nav class="way-scales" id="gate-scales" data-i18n-label="fly.scale">
+    <button type="button" data-scale="solar" data-i18n="fly.scale.solar"></button>
+    <button type="button" data-scale="near" data-i18n="fly.scale.near"></button>
+    <button type="button" data-scale="galaxy" data-i18n="fly.scale.galaxy"></button>
+  </nav>
   <!-- The sky's HEALPix cells, the tiles the all-sky cube is served in:
        faint lines that never take a press from a star or a target. -->
   <button type="button" class="gate__grid" id="gate-grid" aria-pressed="false" data-i18n-title="gate.gridWhen">
