@@ -432,7 +432,7 @@ function buildLabels() {
   labels = named.map((s) => {
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = `fly-label${s.target ? ' fly-label--target' : ''}`;
+    el.className = `fly-label${s.target ? ' fly-label--target' : ''}${s.planet ? ' fly-label--planet' : ''}`;
     el.innerHTML = '<span class="fly-label__dot"></span><span class="fly-label__name"></span><span class="fly-label__far num"></span>';
     el.addEventListener('click', () => openCard(s));
     $('labels').append(el);
@@ -1317,18 +1317,23 @@ function frame(now) {
   clockWhereItMatters();
   const dwarf = dwarfSphere();
   const near = view.ir ? null : [...(dwarf ? [dwarf] : []), ...extra, ...lastNear].slice(0, 12);
-  const share = surveyShare();
-  drawSurvey(share);
   const fromSun = len(cam.eye);
+  // Turning round the Sun from above the planets: the planets and the small
+  // bodies are the picture. The sky seen from the Earth, its bright band and
+  // the far stars' names would stand behind them as clutter.
+  const overSolar = Boolean(orbit) && fromSun < SOLAR_CLEAR_PC;
+  const share = overSolar ? 0 : surveyShare();
+  drawSurvey(share);
+  $('labels').toggleAttribute('data-solar', overSolar);
   // Far out, the model of a few pixels is dimmed rather than burnt white.
   const galaxyGain = smooth(GALAXY_FROM_PC, GALAXY_FULL_PC, fromSun) * Math.min(1, MODEL_DIM_PC / fromSun);
   proj = space.draw({
     ...basis(), fov: FOV, near, ir: view.ir, show: () => view.reach, survey: share,
     // The band is the Milky Way as seen from the Sun: orbiting the cloud from
     // outside it, the dwarfs are the picture, and the band goes sooner.
-    galaxyGain, band: 1 - (cloud ? smooth(CLOUD_BAND_FROM_PC, CLOUD_BAND_GONE_PC, fromSun) : smooth(BAND_FROM_PC, BAND_GONE_PC, fromSun)),
+    galaxyGain, band: overSolar ? SOLAR_BAND : 1 - (cloud ? smooth(CLOUD_BAND_FROM_PC, CLOUD_BAND_GONE_PC, fromSun) : smooth(BAND_FROM_PC, BAND_GONE_PC, fromSun)),
     dotLayers: dotLayers(fromSun),
-    starDim: cloud ? STARS_UNDER_CLOUD * smooth(10, 60, fromSun) : 0,
+    starDim: overSolar ? SOLAR_STAR_DIM : cloud ? STARS_UNDER_CLOUD * smooth(10, 60, fromSun) : 0,
   });
   placeGalaxy(galaxyGain);
   placeCloud();
@@ -3548,6 +3553,10 @@ const GALAXY_FROM_PC = 500;
 const GALAXY_FULL_PC = 3000;
 const BAND_FROM_PC = 400;
 const BAND_GONE_PC = 2000;
+/** Orbiting the Sun closer than this, parsecs (2,000 au), the backdrop is quieted for the planets. */
+const SOLAR_CLEAR_PC = 0.01;
+const SOLAR_BAND = 0.25;
+const SOLAR_STAR_DIM = 0.6;
 const CLOUD_BAND_FROM_PC = 5;
 const CLOUD_BAND_GONE_PC = 30;
 /** Out past this, parsecs, the Sun is named and the rings round it (cloud.js's RINGS_LY) are drawn. */

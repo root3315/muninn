@@ -397,3 +397,4 @@
 .fly-tip__note { font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
 .fly-tip__note[hidden] { display: none; }
 .fly-tip__go { font-size: var(--text-2xs); color: var(--color-accent); }
+.fly-labels[data-solar] .fly-label:not(.fly-label--planet) { visibility: hidden; }
