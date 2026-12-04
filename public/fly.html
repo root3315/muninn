@@ -75,6 +75,18 @@
     <!-- What it goes round, and what else goes round the same centre: filled for each card. -->
     <section class="fly-round" id="card-round" hidden></section>
     <p class="fly-card__note" id="card-note"></p>
+    <!-- How it looks: SPHEREx's own frame of the field, where one is kept, and
+         the body drawn to scale beside one we know. Filled for each card. -->
+    <figure class="fly-portrait" id="card-portrait" hidden>
+      <div class="fly-portrait__pair">
+        <a class="fly-portrait__frame" id="portrait-frame" hidden>
+          <img id="portrait-img" alt="" width="120" height="120" decoding="async">
+          <span class="fly-portrait__cap" id="portrait-frame-cap"></span>
+        </a>
+        <canvas class="fly-portrait__disc" id="portrait-disc" aria-hidden="true"></canvas>
+      </div>
+      <figcaption class="fly-portrait__note" id="portrait-note"></figcaption>
+    </figure>
     <dl class="fly-card__rows" id="card-rows"></dl>
     <div class="fly-card__acts">
       <button type="button" class="as-open" id="card-fly" data-i18n="fly.flyHere"></button>

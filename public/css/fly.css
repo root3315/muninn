@@ -293,3 +293,25 @@
 /* What is still loading, in the middle of the dark screen, until it is in. */
 .fly-loading { inset-block-end: auto; inset-block-start: 46%; }
 .fly-loading[hidden] { display: none; }
+
+/* How it looks: SPHEREx's frame of the field beside the body drawn to scale. */
+.fly-portrait { margin: 0; display: grid; gap: var(--space-3xs); }
+.fly-portrait[hidden] { display: none; }
+.fly-portrait__pair { display: flex; gap: var(--space-xs); align-items: stretch; }
+.fly-portrait__frame {
+  position: relative; flex: 0 0 7.5rem; display: block;
+  border-radius: var(--radius-sm, 10px); overflow: hidden;
+  background: var(--color-paper-2); box-shadow: inset 0 0 0 1px var(--color-rule);
+  transition: box-shadow var(--dur-short, 160ms) var(--ease-out, ease-out);
+}
+.fly-portrait__frame[hidden] { display: none; }
+.fly-portrait__frame:hover { box-shadow: inset 0 0 0 1px var(--color-accent); }
+.fly-portrait__frame img { display: block; inline-size: 100%; block-size: 100%; aspect-ratio: 1; object-fit: cover; image-rendering: pixelated; }
+.fly-portrait__cap {
+  position: absolute; inset-inline: 0; inset-block-end: 0; padding: 2px 6px;
+  font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-ink);
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
+}
+/* Basis 0: the canvas's own pixel width must not widen the row. */
+.fly-portrait__disc { flex: 1 1 0; inline-size: 0; min-inline-size: 0; block-size: 7.5rem; border-radius: var(--radius-sm, 10px); background: var(--color-paper-2); }
+.fly-portrait__note { font-size: var(--text-2xs); line-height: 1.4; color: var(--color-muted); }

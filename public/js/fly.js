@@ -26,6 +26,7 @@ import { temperatureOf, luminosityOf, radiusOf, vMinusW2, vFromHp, R_SUN_PC, T_S
 import { solarSystem, orbits as solarOrbits, moonOrbit, bodyAxes, FACTS, MOONS_AS_OF, AU_PC } from './fly/solar.js';
 import { orbitOf, offsetAt, anomalyAt, ellipseEnds, skyFrame, habitableZone, zoneOf, matchHosts, skyVelocity } from './fly/orbits.js';
 import { drawable, orbitPath, positionAt } from './orbit.js';
+import { drawPortrait } from './fly/portrait.js';
 import { shells, planetNineShortfall, WISE0855_AB, WISE0855_PC, D6_ONE_VISIT_AB, PLANET_NINE_V, PLANET_NINE_AU, PLANET_NINE_MAX_BETA } from './fly/reach.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1400,6 +1401,49 @@ async function loadFamily() {
 }
 const familyDate = () => formatDay(new Date(`${family.counted}T00:00:00Z`), { year: true });
 
+/** The challenge targets whose SPHEREx frame is kept with the site, by HIP number. */
+const FIELD_OF_HIP = new Map([[87937, 'barnard'], [108870, 'epsindib']]);
+/** Each kept field's frame: its band and date (data/thumbs.json), loaded with the flight. */
+let fieldThumbs = null;
+async function loadFieldThumbs() {
+  try {
+    const res = await fetchData('data/thumbs.json');
+    if (res.ok) fieldThumbs = await res.json();
+  } catch { /* the frame goes without its date */ }
+}
+
+/**
+ * The card's portrait: `body` is { radius (R☉), kelvin, dark, name }, or
+ * null to put it away; `field` names a kept SPHEREx frame of the place and
+ * `href` opens its visits. Drawn on the next frame, once the card has a size.
+ */
+function showPortrait(body, { field = null, href = '' } = {}) {
+  const fig = $('card-portrait');
+  fig.hidden = !body;
+  if (!body) return;
+  const frame = $('portrait-frame');
+  frame.hidden = !field;
+  if (field) {
+    const meta = fieldThumbs?.[field];
+    $('portrait-img').src = `img/fields/${field}.png`;
+    frame.href = href;
+    $('portrait-frame-cap').textContent = meta
+      ? t('fly.portraitFrame', { band: meta.band, date: formatDay(new Date(`${meta.iso}Z`), { year: true }) })
+      : 'SPHEREx';
+  }
+  $('portrait-note').textContent = body.dark
+    ? t('fly.portraitDark')
+    : t('fly.portraitStar', { k: fmt(Math.round(body.kelvin / 10) * 10, 0) });
+  requestAnimationFrame(() => {
+    const css = getComputedStyle(fig);
+    drawPortrait($('portrait-disc'), body, {
+      names: { sun: t('fly.refSun'), jupiter: t('fly.refJupiter'), earth: t('fly.refEarth') },
+      ink: css.getPropertyValue('--color-ink').trim() || '#e8e8ee',
+      muted: css.getPropertyValue('--color-muted').trim() || '#9a9aa6',
+    });
+  });
+}
+
 /**
  * What is known of a star, or of a named place; `entry` is a named entry or
  * { index }. With `keep` the body picked before stays picked, its orbit
@@ -1534,6 +1578,11 @@ function openCard(entry, { keep = false } = {}) {
     else if (i >= 0 && i < stars.firstBody && i !== sunIndex && i !== stars.dark) pick({ kind: 'star', index: i });
     else pick(null);
   }
+  const star = i >= 0 && i < stars.firstBody && i !== sunIndex && !s.planet;
+  const body = s.key === 'wise0855' ? { radius: stars.rad[i], dark: true, name: title }
+    : star ? { radius: stars.rad[i], kelvin: temperatureOf(stars.bv[i]), name: title } : null;
+  const field = s.key === 'wise0855' ? 'wise0855' : star ? FIELD_OF_HIP.get(stars.hip[i]) : null;
+  showPortrait(body, { field, href: frames.href });
   card = { s: { ...s, index: i }, live, keep };
   showOrbitButton();
   $('card').hidden = false;
@@ -1570,6 +1619,7 @@ function hideCard() {
   $('card-fly').hidden = false;
   $('card-orbit').hidden = true;
   $('card-exo').hidden = true;
+  $('card-portrait').hidden = true;
   $('card').hidden = true;
 }
 
@@ -2680,6 +2730,9 @@ function openSystemCard(sys, { keep = false } = {}) {
   const ev = $('card-exo');
   ev.hidden = false;
   ev.href = systemUrl([sys.ra, sys.dec, sys.planets.length, sys.host], sys.host, getLanguage());
+  showPortrait(sys.starR && sys.teff ? { radius: sys.starR, kelvin: sys.teff, name: hostName(sys) } : null, {
+    field: sys.index >= 0 ? FIELD_OF_HIP.get(stars.hip[sys.index]) : null, href: frames.href,
+  });
   card = { s: { key: `sys:${sys.host}`, sys, index: sys.index }, keep };
   showOrbitButton();
   $('card').hidden = false;
@@ -3614,6 +3667,7 @@ if (!space) {
   else if (pendingLook) lookFromEarth(pendingLook.ra, pendingLook.dec);
   loadSystems().finally(loaded('planets'));
   loadFamily();
+  loadFieldThumbs();
   loadMotion();
   applyLanguage();
   setTimeout(() => { $('hint').dataset.gone = 'true'; }, 9000);
