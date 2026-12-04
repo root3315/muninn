@@ -28,7 +28,9 @@ import { temperatureOf, luminosityOf, radiusOf, vMinusW2, vFromHp, R_SUN_PC, T_S
 import { solarSystem, orbits as solarOrbits, moonOrbit, bodyAxes, FACTS, MOONS_AS_OF, AU_PC } from './fly/solar.js';
 import { orbitOf, offsetAt, anomalyAt, ellipseEnds, skyFrame, habitableZone, zoneOf, matchHosts, skyVelocity } from './fly/orbits.js';
 import { drawable, orbitPath, positionAt } from './orbit.js';
-import { drawPortrait } from './fly/portrait.js';
+import { createStage } from './fly/stage.js';
+import { portraitOf } from './fly/stagecalc.js';
+import { formatRA, formatDec } from './catalog.js';
 import { galacticFrame, milkyWay, R0_PC } from './fly/galaxy.js';
 import {
   readDwarfs, typeColour, CLASS_INK, RINGS_LY, ringLabelAlpha, dwarfPointPx, dwarfLayerGain,
@@ -37,6 +39,7 @@ import {
 } from './fly/cloud.js';
 import { readBodies, bodiesGain, stopForBody, dateOfMjd, KINDS, BODY_PX } from './fly/smallbodies.js';
 import { readGalaxies, galaxyLook } from './fly/galaxies.js';
+import { readGcns } from './fly/gcns.js';
 import { shells, planetNineShortfall, WISE0855_AB, WISE0855_PC, D6_ONE_VISIT_AB, PLANET_NINE_V, PLANET_NINE_AU, PLANET_NINE_MAX_BETA } from './fly/reach.js';
 
 const $ = (id) => document.getElementById(id);
@@ -351,6 +354,7 @@ function distanceText(pc) {
   // Beside a planet AU are too coarse: kilometres, as a spacecraft would say.
   if (pc * AU_PER_PC < 0.01) return t('fly.km', { n: num(pc * KM_PER_PC, 0) });
   if (l < 0.01) return t('fly.au', { n: num(pc * AU_PER_PC, pc * AU_PER_PC < 10 ? 2 : 0) });
+  if (l >= 1e6) return t('fly.mly', { n: num(l / 1e6, l < 1e7 ? 1 : 0) });
   return t('fly.ly', { n: num(l, l < 10 ? 2 : l < 100 ? 1 : 0) });
 }
 const nameOf = (s) => (getLanguage() === 'ru' ? s.ru : s.en);
@@ -728,7 +732,11 @@ async function loadSurfaces() {
     const plain = `data/fly/tex/${m.file}`;
     img.addEventListener('error', () => { if (img.getAttribute('src') !== plain) img.src = plain; }, { once: true });
     img.src = dataUrl(plain);
-    img.decode().then(() => { space.setMap(key, img); wake(); }).catch(() => {});
+    img.decode().then(() => {
+      space.setMap(key, img);
+      surfaceImages.set(key, img);
+      wake();
+    }).catch(() => {});
   }
 }
 
@@ -951,11 +959,42 @@ function readout() {
   // The nearest named place only while it is near: a light year out, among
   // the stars, it is a name from across the room and says nothing of here.
   setText($('read'), [
-    t('fly.fromSun', { d: distanceText(fromSun) }),
     // Turning round the cloud is not travelling: its speed would read as light speeds.
-    !cloud && speedText(shownSpeed),
+    !orbit && speedText(shownSpeed),
     nearName && nearD < NEAREST_SAID_PC && t('fly.nearest', { name: nameOf(nearName), d: distanceText(nearD) }),
   ].filter(Boolean).join('  ·  '));
+  setText($('status'), statusText(fromSun));
+}
+
+/**
+ * Where the camera is, in words, for the dock's head: the scale, how far
+ * from the Sun, what is drawn here and how many, and what the pointer is on.
+ */
+function statusText(fromSun) {
+  const scale = shownScale ?? scaleOf(fromSun);
+  const drawn = drawnWords(scale, fromSun);
+  const on = hovered ? tipWords(hovered)[0] : null;
+  return [
+    t('fly.statusWhere', { scale: t(`fly.scale.${scale}`), d: distanceText(fromSun) }),
+    drawn,
+    on && t('fly.statusOn', { name: on }),
+  ].filter(Boolean).join('  ·  ');
+}
+
+/** What the scale draws, counted. */
+function drawnWords(scale, fromSun) {
+  if (scale === 'solar') return bodies ? t('fly.drawnSolar', { n: fmt(bodies.count, 0) }) : '';
+  if (scale === 'near') {
+    return [
+      cloud && t('fly.drawnDwarfs', { n: fmt(cloud.count, 0) }),
+      gcns && gcnsOn && t('fly.drawnGcns', { n: fmt(gcns.count, 0) }),
+      starCount && t('fly.drawnHip', { n: fmt(starCount, 0) }),
+    ].filter(Boolean).join(', ');
+  }
+  if (scale === 'galaxy') {
+    return galaxies && fromSun > GALAXIES_PC[0] ? t('fly.drawnGalaxies', { n: fmt(galaxies.count, 0) }) : t('fly.drawnModel');
+  }
+  return '';
 }
 
 /**
@@ -1452,38 +1491,6 @@ async function loadFieldThumbs() {
 }
 
 /**
- * The card's portrait: `body` is { radius (R☉), kelvin, dark, name }, or
- * null to put it away; `field` names a kept SPHEREx frame of the place and
- * `href` opens its visits. Drawn on the next frame, once the card has a size.
- */
-function showPortrait(body, { field = null, href = '' } = {}) {
-  const fig = $('card-portrait');
-  fig.hidden = !body;
-  if (!body) return;
-  const frame = $('portrait-frame');
-  frame.hidden = !field;
-  if (field) {
-    const meta = fieldThumbs?.[field];
-    $('portrait-img').src = `img/fields/${field}.png`;
-    frame.href = href;
-    $('portrait-frame-cap').textContent = meta
-      ? t('fly.portraitFrame', { band: meta.band, date: formatDay(new Date(`${meta.iso}Z`), { year: true }) })
-      : 'SPHEREx';
-  }
-  $('portrait-note').textContent = body.dark
-    ? t('fly.portraitDark')
-    : t('fly.portraitStar', { k: fmt(Math.round(body.kelvin / 10) * 10, 0) });
-  requestAnimationFrame(() => {
-    const css = getComputedStyle(fig);
-    drawPortrait($('portrait-disc'), body, {
-      names: { sun: t('fly.refSun'), jupiter: t('fly.refJupiter'), earth: t('fly.refEarth') },
-      ink: css.getPropertyValue('--color-ink').trim() || '#e8e8ee',
-      muted: css.getPropertyValue('--color-muted').trim() || '#9a9aa6',
-    });
-  });
-}
-
-/**
  * What is known of a star, or of a named place; `entry` is a named entry or
  * { index }. With `keep` the body picked before stays picked, its orbit
  * drawn: the card is of what that body goes round.
@@ -1511,7 +1518,8 @@ function openCard(entry, { keep = false } = {}) {
   if (i !== sunIndex) rows.push([t('fly.cardSun'), distanceText(fromSun), () => distanceText(len(at()))]);
   rows.push([t('fly.cardHere'), distanceText(len(sub(p, cam.eye))), () => distanceText(len(sub(at(), cam.eye)))]);
   // The cloud's flight brought the camera to the dwarf already.
-  if (s.dwarf || s.body) $('card-fly').hidden = true;
+  if (s.dwarf || s.body || s.galaxy) $('card-fly').hidden = true;
+  if (s.galaxy && Number.isFinite(galaxies.k[s.galaxy.k])) rows.push([t('fly.cardK'), fmt(galaxies.k[s.galaxy.k], 2)]);
   if (s.key === 'wise0855') {
     showRound({ centre: galCentre(p), note: `${t('fly.galHow')} ${t('fly.wiseAlone')}` });
     const seenTo = shells();
@@ -1631,11 +1639,9 @@ function openCard(entry, { keep = false } = {}) {
     else if (s.dwarf) pick({ kind: 'dwarf', k: s.dwarf.k });
     else pick(null);
   }
-  const star = i >= 0 && i < stars.firstBody && i !== sunIndex && !s.planet;
-  const body = s.key === 'wise0855' ? { radius: stars.rad[i], dark: true, name: title }
-    : star ? { radius: stars.rad[i], kelvin: temperatureOf(stars.bv[i]), name: title } : null;
-  const field = s.key === 'wise0855' ? 'wise0855' : star ? FIELD_OF_HIP.get(stars.hip[i]) : null;
-  showPortrait(body, { field, href: frames.href });
+  const subject = stageSubject(s, i, title, sky);
+  cardHead(subject);
+  showStage(subject);
   card = { s: { ...s, index: i }, live, keep };
   showOrbitButton();
   $('card').hidden = false;
@@ -1673,7 +1679,7 @@ function hideCard() {
   $('card-fly').hidden = false;
   $('card-orbit').hidden = true;
   $('card-exo').hidden = true;
-  $('card-portrait').hidden = true;
+  stage?.close();
   $('card').hidden = true;
 }
 
@@ -1694,6 +1700,134 @@ $('card-fly').addEventListener('click', () => {
 });
 $('card-close').addEventListener('click', closeCard);
 $('card-orbit').addEventListener('click', () => framePicked());
+
+/* ---- the arrival stage, and the card's head ------------------------------ */
+
+/*
+ * Once a card opens, the free part of the view shows SPHEREx's frame of the
+ * place and the body as a turning 3-D portrait (fly/stage.js); the card at
+ * the right starts with what kind of thing it is, its name and place on the
+ * sky, and one line on what it is. Each portrait says what it is drawn from.
+ */
+let stage = null;
+/** The planets' maps as images, by key, as the flight loaded them: the portrait draws from the same. */
+const surfaceImages = new Map();
+
+/** A challenge target's kept frame (data/thumbs.json), or null. */
+function keptFrame(field) {
+  const meta = field && fieldThumbs?.[field];
+  return meta ? { src: `img/fields/${field}.png`, band: meta.band, iso: meta.iso, fovArcmin: meta.fovArcmin } : null;
+}
+
+const round50 = (k) => fmt(Math.round(k / 50) * 50, 0);
+
+/**
+ * What the stage and the card's head show for a card: { name, short, ra, dec
+ * (null for none: the Sun, a planet), band, mjd?, kept, portrait, map,
+ * honesty, numbers, badge, tone, blurb }; `sky` is the card's own place on
+ * the sky, or null.
+ */
+function stageSubject(s, i, title, sky) {
+  const base = { name: title, short: title, ra: sky?.ra ?? null, dec: sky?.dec ?? null, band: 'D2', kept: null, map: null };
+  if (s.dwarf) {
+    const type = cloud.type[s.dwarf.k];
+    const teff = teffOf(type);
+    const dwarf = type >= 10;
+    return {
+      ...base, band: type >= 20 ? 'D6' : 'D2',
+      portrait: portraitOf({ kind: dwarf ? 'dwarf' : 'star', kelvin: teff.below ? 420 : teff.kelvin, type, name: title }),
+      honesty: t(dwarf ? 'stage.honestDwarf' : 'stage.honestStar'),
+      numbers: t(teff.below ? 'stage.numDwarfCold' : 'stage.numDwarf', { type: s.dwarf.spt, k: round50(teff.kelvin) }),
+      badge: t('stage.badgeDwarf'), tone: 'known', blurb: t(dwarf ? 'stage.blurbBrown' : 'stage.blurbLateM'),
+    };
+  }
+  if (s.body) {
+    const b = bodies.rows[s.body.k];
+    return {
+      ...base, band: b.band, mjd: b.mjd,
+      portrait: portraitOf({ kind: b.kind === 'comet' ? 'comet' : 'rock', name: title }),
+      honesty: t('stage.honestRock'), numbers: t('stage.numRock', { kind: t(`fly.kind.${b.kind}`), au: fmt(b.sun, 2) }),
+      badge: t('stage.badgeMoves'), tone: 'known', blurb: t('stage.blurbBody'),
+    };
+  }
+  if (s.galaxy) {
+    return {
+      ...base, portrait: portraitOf({ kind: 'galaxy', name: title }), honesty: t('stage.honestModel'),
+      numbers: t('stage.numGalaxy', { mly: fmt(len(s.pos) * LY_PER_PC / 1e6, 0) }),
+      badge: t('stage.badgeGalaxy'), tone: 'known', blurb: t('stage.blurbGalaxy'),
+    };
+  }
+  if (s.key === 'wise0855') {
+    return {
+      ...base, band: 'D6', kept: keptFrame('wise0855'),
+      portrait: portraitOf({ kind: 'dwarf', kelvin: 285, type: 34, name: title }),
+      honesty: t('stage.honestDwarf'), numbers: t('stage.numWise'),
+      badge: t('stage.badgeTarget'), tone: 'target', blurb: t('stage.blurbWise'),
+    };
+  }
+  if (s.planet) {
+    // Beside the planet, the flight draws it itself, larger and lit from the
+    // Sun's real side: a portrait would only stand in front of it.
+    const discPx = (stars.rad[i] * R_SUN_PC / Math.max(len(sub(posOf(i), cam.eye)), 1e-12)) * (canvas.clientHeight / 2) / Math.tan((FOV * Math.PI) / 360);
+    return {
+      ...base, ra: null, dec: null, map: surfaceImages.get(s.key) ?? null,
+      portrait: discPx > PLANET_SEEN_PX ? null : portraitOf({ kind: 'planet', ink: [stars.col[i * 3], stars.col[i * 3 + 1], stars.col[i * 3 + 2]], air: AIR_RIM[s.key], name: title }),
+      honesty: t(surfaceInfo[s.key] ? 'stage.honestMap' : 'stage.honestPlain'), numbers: surfaceInfo[s.key]?.credit ?? '',
+      badge: t('stage.badgePlanet'), tone: 'known', blurb: '',
+    };
+  }
+  if (i === sunIndex) {
+    return {
+      ...base, ra: null, dec: null, portrait: portraitOf({ kind: 'star', kelvin: T_SUN, name: title }),
+      honesty: t('stage.honestStar'), numbers: t('stage.numStar', { k: round50(T_SUN) }),
+      badge: t('stage.badgeSun'), tone: 'known', blurb: '',
+    };
+  }
+  if (i >= 0 && i < stars.firstBody) {
+    const kelvin = temperatureOf(stars.bv[i]);
+    const target = DESTINATIONS.includes(s.key);
+    return {
+      ...base, kept: keptFrame(FIELD_OF_HIP.get(stars.hip[i])),
+      portrait: portraitOf({ kind: 'star', kelvin, name: title }),
+      honesty: t('stage.honestStar'), numbers: t('stage.numStar', { k: round50(kelvin) }),
+      badge: t(target ? 'stage.badgeTarget' : 'stage.badgeStar'), tone: target ? 'target' : 'known', blurb: '',
+    };
+  }
+  return null;
+}
+
+/** A planet already this many pixels across its radius on screen is not given a portrait as well. */
+const PLANET_SEEN_PX = 40;
+/** The air's rim on a planet's portrait, where it has one worth drawing. */
+const AIR_RIM = { earth: [0.35, 0.6, 1], venus: [0.9, 0.8, 0.55], mars: [0.75, 0.5, 0.35] };
+
+/** The card's head: its kind as a badge, its place in RA and Dec, a line on what it is. */
+function cardHead(subject) {
+  const badge = $('card-badge');
+  badge.hidden = !subject?.badge;
+  if (subject?.badge) {
+    badge.textContent = subject.badge;
+    badge.dataset.tone = subject.tone;
+  }
+  const coords = $('card-coords');
+  coords.hidden = subject?.ra == null;
+  if (subject?.ra != null) coords.textContent = `${formatRA(subject.ra)}  ${formatDec(subject.dec)}`;
+  const blurb = $('card-blurb');
+  blurb.hidden = !subject?.blurb;
+  if (subject?.blurb) blurb.textContent = subject.blurb;
+}
+
+/** The stage for a card, once it has its size; none for what has neither a frame nor a portrait. */
+function showStage(subject) {
+  // On a phone the card covers the view: there is no free part for the stage.
+  const room = canvas.clientWidth > 640;
+  if (!stage || !subject || !room || (!subject.portrait && subject.ra == null)) {
+    stage?.close();
+    return;
+  }
+  stage.open(subject);
+  requestAnimationFrame(() => stage.place());
+}
 
 /* ---- input ------------------------------------------------------------- */
 
@@ -2829,9 +2963,16 @@ function openSystemCard(sys, { keep = false } = {}) {
   const ev = $('card-exo');
   ev.hidden = false;
   ev.href = systemUrl([sys.ra, sys.dec, sys.planets.length, sys.host], sys.host, getLanguage());
-  showPortrait(sys.starR && sys.teff ? { radius: sys.starR, kelvin: sys.teff, name: hostName(sys) } : null, {
-    field: sys.index >= 0 ? FIELD_OF_HIP.get(stars.hip[sys.index]) : null, href: frames.href,
-  });
+  const field = sys.index >= 0 ? FIELD_OF_HIP.get(stars.hip[sys.index]) : null;
+  const subject = {
+    name: hostName(sys), short: hostName(sys), ra: sys.ra, dec: sys.dec, band: 'D2', kept: keptFrame(field),
+    portrait: portraitOf({ kind: 'star', kelvin: sys.teff ?? 5000, name: sys.host }),
+    honesty: t('stage.honestStar'),
+    numbers: sys.teff ? t('stage.numStar', { k: fmt(Math.round(sys.teff / 50) * 50, 0) }) : '',
+    badge: t('stage.badgeHost'), tone: 'known', blurb: t('stage.blurbHost', { n: sys.planets.length }),
+  };
+  cardHead(subject);
+  showStage(subject);
   card = { s: { key: `sys:${sys.host}`, sys, index: sys.index }, keep };
   showOrbitButton();
   $('card').hidden = false;
@@ -3610,7 +3751,8 @@ function placeGalaxy(gain) {
   const far = gain > 0.3;
   for (const id of ['labels', 'marks', 'sys-labels', 'scale-labels', 'pick-labels']) {
     // Beside a dwarf the stars' names would crowd round its disc: the Sun is named by its own tag.
-    const off = far || (id === 'labels' && (range > CLOUD_MARKS_PC[0] || Boolean(dwarfSphere())));
+    // While the stage is up, its frame and portrait are what is read: the map's names step aside.
+    const off = far || Boolean(stage?.isOpen()) || (id === 'labels' && (range > CLOUD_MARKS_PC[0] || Boolean(dwarfSphere())));
     if ($(id).hasAttribute('data-far') !== off) $(id).toggleAttribute('data-far', off);
   }
   const rings = galFrame ? smooth(RINGS_FROM_PC, RINGS_FULL_PC, range) : 0;
@@ -3659,12 +3801,16 @@ function placeGalaxy(gain) {
  * is now is shown pressed.
  */
 const SCALES = ['sky', 'solar', 'near', 'galaxy'];
-const scaleOf = (pc) => (pc < 0.002 ? 'solar' : pc < 400 ? 'near' : 'galaxy');
+const scaleOf = (pc) => (pc < SOLAR_GONE_AU * AU ? 'solar' : pc < 400 ? 'near' : 'galaxy');
 
 function buildScales() {
   const box = $('scales');
   box.replaceChildren(...SCALES.map((key) => {
-    const b = chip(t(`fly.scale.${key}`), 'fly-scale__chip', () => { closePops(); goScale(key); });
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fly-mode';
+    b.textContent = t(`fly.scale.${key}`);
+    b.addEventListener('click', () => { closePops(); goScale(key); });
     b.dataset.scale = key;
     b.setAttribute('aria-pressed', 'false');
     return b;
@@ -4238,6 +4384,27 @@ async function loadGalaxies() {
 const bodyAt = (k) => [bodies.pos[k * 3], bodies.pos[k * 3 + 1], bodies.pos[k * 3 + 2]];
 const galaxyAt = (k) => [galaxies.pos[k * 3], galaxies.pos[k * 3 + 1], galaxies.pos[k * 3 + 2]];
 
+/*
+ * Under the dwarfs, faintly, the Gaia Catalogue of Nearby Stars: every star
+ * Gaia places within 100 pc, coloured by its BP − RP. On unless the legend
+ * turns it off.
+ */
+let gcns = null;
+let gcnsOn = true;
+/** Its dots' brightness and size: a ground for the dwarfs, not a rival to them. */
+const GCNS_GLOW = 0.13;
+const GCNS_PX = 2;
+
+async function loadGcns() {
+  try {
+    const buf = await fetchData('data/fly/gcns.bin').then((r) => r.arrayBuffer());
+    const g = readGcns(buf, GCNS_GLOW);
+    space.setDots('gcns', g);
+    gcns = { count: g.count };
+    applyLanguage();
+  } catch { /* the dwarfs without the stars round them */ }
+}
+
 /** How strongly the small bodies are drawn from here. */
 function bodiesNow() {
   if (!bodies) return 0;
@@ -4251,6 +4418,7 @@ function dotLayers(range) {
   if (!galaxiesAsked && range > GALAXIES_LOAD_PC) loadGalaxies();
   return [
     { name: 'bodies', px: BODY_PX, gain: bodiesNow() },
+    { name: 'gcns', px: GCNS_PX, gain: gcnsOn ? dwarfLayerGain(range) : 0 },
     { name: 'dwarfs', px: dwarfPointPx(range), gain: dwarfLayerGain(range), clear: DWARF_CLEAR_PC },
     { name: 'galaxies', px: 1, gain: smooth(GALAXIES_PC[0], GALAXIES_PC[1], range) },
   ];
@@ -4289,7 +4457,7 @@ function pickable(kind) {
 function goToDot({ kind, k }) {
   if (kind === 'dwarf') flyToDwarf(k);
   else if (kind === 'body') flyToBody(k);
-  else flyOrbit({ focus: galaxyAt(k), dist: Math.max(30000, 0.03 * len(galaxyAt(k))) });
+  else flyToGalaxy(k);
 }
 
 function askHover(x, y) {
@@ -4363,6 +4531,19 @@ function flyToBody(k) {
   flyOrbit({ focus: p, dist: stop, frame: ECL_FRAME, nearest: 0.01 * AU }, {
     then: () => {
       openCard({ key: `body${k}`, en: b.name, ru: b.name, pos: p, body: { k }, stop });
+      wake();
+    },
+  });
+}
+
+/** Fly to a galaxy, near enough to see it among its neighbours, and open its card there. */
+function flyToGalaxy(k) {
+  const p = galaxyAt(k);
+  const stop = Math.max(30000, 0.03 * len(p));
+  const name = `2MASX J${galaxies.ids[k]}`;
+  flyOrbit({ focus: p, dist: stop }, {
+    then: () => {
+      openCard({ key: `galaxy${k}`, en: name, ru: name, pos: p, galaxy: { k }, stop });
       wake();
     },
   });
@@ -4461,8 +4642,17 @@ function legendFor(scale) {
     ...['M', 'L', 'T', 'Y'].map((c) => legendItem(swatch(CLASS_INK[c]), t(`fly.legend${c}`))),
     legendItem(swatch(CLASS_INK.L, ' fly-legend__dot--estimated'), t('fly.legendEstimated')),
     legendItem('<span class="fly-legend__dot fly-legend__dot--target"></span>', t('fly.legendTargets')),
+    ...(gcns ? [`<li><button type="button" class="fly-legend__toggle" data-toggle="gcns" aria-pressed="${gcnsOn}">${swatch([1, 0.85, 0.7], ' fly-legend__dot--faint')}<span>${t('fly.legendGcns', { n: fmt(gcns.count, 0) })}</span></button></li>`] : []),
   ], cloud ? t('fly.legendFoot', { n: fmt(cloud.count, 0) }) : ''];
 }
+
+// The legend's one switch: the Gaia stars under the dwarfs, on or off.
+$('cloud-legend-list').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-toggle="gcns"]')) return;
+  gcnsOn = !gcnsOn;
+  writeLegend();
+  wake();
+});
 
 let legendShown = null;
 /** Write the legend for a scale, when the scale or the language changes; `force` writes it again. */
@@ -4497,7 +4687,7 @@ function placeCloud() {
   }
   if (hovered && !pickable(hovered.kind)) showTip(null);
   const shown = cloudShown() && range < 1500;
-  const marks = shown && range > CLOUD_MARKS_PC[0] && range < CLOUD_MARKS_PC[1];
+  const marks = shown && !stage?.isOpen() && range > CLOUD_MARKS_PC[0] && range < CLOUD_MARKS_PC[1];
   setHidden($('cloud-marks'), !marks);
   if (!marks) return;
   $('cloud-marks').toggleAttribute('data-named', range < CLOUD_NAMES_PC);
@@ -4553,6 +4743,7 @@ function applyLanguage() {
       survey && t('sky.fills', { n: CORE_STAR_COUNT }),
       cloud && t('fly.sourceDwarfs', { n: fmt(cloud.count, 0), v: cloud.version }),
       bodies && t('fly.sourceBodies', { n: fmt(bodies.count, 0) }),
+      gcns && t('fly.sourceGcns', { n: fmt(gcns.count, 0) }),
       t('fly.sourceGalaxies'),
     ].filter(Boolean).join(' · ');
   }
@@ -4606,6 +4797,7 @@ if (!space) {
     }
   }
   starCount = data.count;
+  stage = createStage(canvas);
   buildLabels();
   buildCloudMarks();
   buildReach();
@@ -4618,12 +4810,16 @@ if (!space) {
   loadMotion();
   loadDwarfs();
   loadBodies();
+  loadGcns();
   applyLanguage();
   setTimeout(() => { $('hint').dataset.gone = 'true'; }, 9000);
   moveBodies();
   scanBodies();
   // Whatever changes the canvas's size changes what is drawn on it.
-  new ResizeObserver(wake).observe(canvas);
+  new ResizeObserver(() => {
+    stage.place();
+    wake();
+  }).observe(canvas);
   wake();
 }
 

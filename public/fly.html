@@ -24,6 +24,9 @@
 <link rel="modulepreload" href="js/fly/cloud.js">
 <link rel="modulepreload" href="js/fly/smallbodies.js">
 <link rel="modulepreload" href="js/fly/galaxies.js">
+<link rel="modulepreload" href="js/fly/stage.js">
+<link rel="modulepreload" href="js/fly/stagecalc.js">
+<link rel="modulepreload" href="js/fly/portrait3d.js">
 <link rel="modulepreload" href="js/exovision.js">
 <link rel="modulepreload" href="js/catalog.js">
 <link rel="modulepreload" href="js/datafiles.js">
@@ -72,30 +75,43 @@
     <span data-i18n="fly.backToSky"></span>
   </button>
 
+  <!-- The arrival stage: SPHEREx's frame of the place and the body's 3-D portrait, in the free part of the view. -->
+  <div class="fly-stage" id="stage" hidden>
+    <figure class="fly-stage__sq" id="stage-frame" data-state="reading">
+      <figcaption class="fly-stage__top" id="stage-frame-top"></figcaption>
+      <div class="fly-stage__pic">
+        <img id="stage-frame-img" alt="" decoding="async" hidden>
+        <canvas id="stage-live" width="280" height="280"></canvas>
+        <span class="fly-stage__reticle" aria-hidden="true"></span>
+      </div>
+      <p class="fly-stage__foot" id="stage-frame-foot"></p>
+    </figure>
+    <figure class="fly-stage__sq" id="stage-portrait">
+      <figcaption class="fly-stage__cap">
+        <span class="fly-stage__title" data-i18n="stage.title"></span>
+        <span class="fly-stage__honesty" id="stage-portrait-honesty"></span>
+        <span class="fly-stage__numbers" id="stage-portrait-numbers"></span>
+      </figcaption>
+      <canvas class="fly-stage__canvas" id="stage-portrait-canvas"></canvas>
+    </figure>
+  </div>
+
   <aside class="fly-card" id="card" hidden aria-live="polite">
     <button type="button" class="fly-card__close" id="card-close" data-i18n-label="fly.close" data-i18n-title="fly.close">×</button>
+    <!-- What kind of thing it is, its name and place on the sky, and a line on what it is. -->
+    <span class="fly-card__badge" id="card-badge" hidden></span>
     <h2 class="fly-card__title" id="card-title"></h2>
+    <p class="fly-card__coords num" id="card-coords" hidden></p>
+    <p class="fly-card__blurb" id="card-blurb" hidden></p>
     <!-- What it goes round, and what else goes round the same centre: filled for each card. -->
     <section class="fly-round" id="card-round" hidden></section>
     <p class="fly-card__note" id="card-note"></p>
-    <!-- How it looks: SPHEREx's own frame of the field, where one is kept, and
-         the body drawn to scale beside one we know. Filled for each card. -->
-    <figure class="fly-portrait" id="card-portrait" hidden>
-      <div class="fly-portrait__pair">
-        <a class="fly-portrait__frame" id="portrait-frame" hidden>
-          <img id="portrait-img" alt="" width="120" height="120" decoding="async">
-          <span class="fly-portrait__cap" id="portrait-frame-cap"></span>
-        </a>
-        <canvas class="fly-portrait__disc" id="portrait-disc" aria-hidden="true"></canvas>
-      </div>
-      <figcaption class="fly-portrait__note" id="portrait-note"></figcaption>
-    </figure>
     <dl class="fly-card__rows" id="card-rows"></dl>
     <div class="fly-card__acts">
-      <button type="button" class="as-open" id="card-fly" data-i18n="fly.flyHere"></button>
+      <a class="as-open fly-card__frames" id="card-frames" data-i18n="fly.frames"></a>
+      <a class="as-open fly-card__frames" id="card-exo" hidden target="_blank" rel="noopener" data-i18n="fly.openExo"></a>
+      <button type="button" class="as-toggle" id="card-fly" data-i18n="fly.flyHere"></button>
       <button type="button" class="as-toggle" id="card-orbit" hidden data-i18n="fly.seeOrbit"></button>
-      <a class="as-toggle fly-card__frames" id="card-frames" data-i18n="fly.frames"></a>
-      <a class="as-toggle fly-card__frames" id="card-exo" hidden target="_blank" rel="noopener" data-i18n="exo.open"></a>
     </div>
   </aside>
 
@@ -137,11 +153,12 @@
     <span class="fly-tip__go" data-i18n="fly.tipGo"></span>
   </div>
 
-  <!-- Three rows: how far out to stand; where to go; then what to show, the clock and where you are. -->
+  <!-- Three rows: the scale and where you are; where to go; then what to show, the clock and how fast. -->
   <section class="as-dock fly-dock" id="dock">
-    <div class="as-dock__row fly-dock__row">
-      <span class="as-wave__name fly-dock__to" data-i18n="fly.scale"></span>
-      <div class="as-bands fly-scale" id="scales" role="group" data-i18n-label="fly.scale"></div>
+    <!-- The four scales as one switch, and where the camera is, said in words. -->
+    <div class="as-dock__row fly-dock__row fly-dock__head">
+      <div class="fly-modes" id="scales" role="group" data-i18n-label="fly.scale"></div>
+      <p class="fly-status" id="status" aria-live="off"></p>
     </div>
     <div class="as-dock__row fly-dock__row">
       <span class="as-wave__name fly-dock__to" data-i18n="fly.to"></span>
