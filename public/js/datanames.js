@@ -41,6 +41,8 @@ export const DATA_NAMES = {
  "data/fields/wise0855/D2/manifest.json": "data/fields/wise0855/D2/manifest.73ee4eb813.bin",
  "data/fields/wise0855/D6/manifest.json": "data/fields/wise0855/D6/manifest.d3c263d138.bin",
  "data/fields/wise0855.json": "data/fields/wise0855.f36c611cc0.bin",
+ "data/fly/dwarfs.bin": "data/fly/dwarfs.efb119e52c.bin",
+ "data/fly/dwarfs.json": "data/fly/dwarfs.ede4a97eef.bin",
  "data/fly/exoplanets.json": "data/fly/exoplanets.0e7ce1c162.bin",
  "data/fly/family.json": "data/fly/family.db7cf100df.bin",
  "data/fly/motion.bin": "data/fly/motion.fcd604944f.bin",
