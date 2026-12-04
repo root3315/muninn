@@ -18,13 +18,19 @@
  * The packed file, little-endian, one record a dwarf: Float32 right
  * ascension and declination (degrees, J2000), Float32 distance (parsecs),
  * Uint8 spectral type in quarter subtypes (M0 = 0, L0 = 40, T0 = 80, Y0 =
- * 120), Uint8 how the distance is known (BASES).
+ * 120), Uint8 how the distance is known (BASES), then Float32 proper motion
+ * µα·cos δ and µδ (mas a year) and radial velocity (km/s), NaN where the
+ * sheet has none.
  */
-export const DWARF_BYTES = 14;
+export const DWARF_BYTES = 26;
 /** How a distance is known: by parallax, or estimated from the brightness in one band and the type. */
 export const BASES = ['plx', 'W2', 'K', 'J'];
 
-/** Rows { ra, dec, pc, type, basis } into the packed file; type is the sheet's number (M0 = 0, L0 = 10…), basis one of BASES. */
+/**
+ * Rows { ra, dec, pc, type, basis, pmra, pmdec, rv } into the packed file;
+ * type is the sheet's number (M0 = 0, L0 = 10…), basis one of BASES; a
+ * motion not known is NaN.
+ */
 export function packDwarfs(rows) {
   const out = new DataView(new ArrayBuffer(rows.length * DWARF_BYTES));
   rows.forEach((r, k) => {
@@ -34,6 +40,9 @@ export function packDwarfs(rows) {
     out.setFloat32(o + 8, r.pc, true);
     out.setUint8(o + 12, Math.max(0, Math.min(255, Math.round(r.type * 4))));
     out.setUint8(o + 13, Math.max(0, BASES.indexOf(r.basis)));
+    out.setFloat32(o + 14, r.pmra, true);
+    out.setFloat32(o + 18, r.pmdec, true);
+    out.setFloat32(o + 22, r.rv, true);
   });
   return new Uint8Array(out.buffer);
 }
@@ -41,7 +50,8 @@ export function packDwarfs(rows) {
 /**
  * The packed file read back: `pos` three numbers a dwarf (ICRS parsecs from
  * the Sun), `pc` its distance, `type` the sheet's number,
- * `basis` an index into BASES.
+ * `basis` an index into BASES, `pm` two numbers a dwarf (mas a year, NaN
+ * for none), `rv` its radial velocity (km/s, NaN for none).
  */
 export function readDwarfs(buffer) {
   const view = new DataView(buffer);
@@ -50,6 +60,8 @@ export function readDwarfs(buffer) {
   const pc = new Float32Array(count);
   const type = new Float32Array(count);
   const basis = new Uint8Array(count);
+  const pm = new Float32Array(count * 2);
+  const rv = new Float32Array(count);
   const D2R = Math.PI / 180;
   for (let k = 0; k < count; k++) {
     const o = k * DWARF_BYTES;
@@ -63,8 +75,11 @@ export function readDwarfs(buffer) {
     pc[k] = d;
     type[k] = view.getUint8(o + 12) / 4;
     basis[k] = view.getUint8(o + 13);
+    pm[k * 2] = view.getFloat32(o + 14, true);
+    pm[k * 2 + 1] = view.getFloat32(o + 18, true);
+    rv[k] = view.getFloat32(o + 22, true);
   }
-  return { count, pos, pc, type, basis };
+  return { count, pos, pc, type, basis, pm, rv };
 }
 
 /* ---- colour by spectral class ------------------------------------------- */
@@ -88,6 +103,77 @@ export function typeColour(type) {
     out = out.map((c, j) => c + (RAMP[b][j] - c) * k);
   }
   return [...out];
+}
+
+/* ---- one dwarf, close up -------------------------------------------------- */
+
+/*
+ * Close to a dwarf the flight draws it as a sphere, from its type alone:
+ * nothing here is an image of it. Every brown dwarf is about Jupiter's size,
+ * whatever its mass, because the matter in it is held up by degenerate
+ * electrons: a tenth of the Sun's radius stands for them all.
+ */
+export const DWARF_RADIUS_RSUN = 0.1;
+
+/*
+ * Temperature from spectral type: Filippazzo et al. 2015 (ApJ 810, 158),
+ * table 10, the polynomial for field dwarfs from M6 to T9 (type numbers 6 to
+ * 29), scatter 113 K. Outside that range it is not extrapolated: an earlier
+ * type is given M6's, and a Y dwarf only "colder than T9's".
+ */
+const TEFF_POLY = [4747, -700.5, 115.5, -11.91, 0.6318, -0.01606, 0.0001546];
+export const TEFF_TYPES = [6, 29];
+
+/** { kelvin, below }: the relation's temperature, and whether the dwarf is colder than it reaches (a Y dwarf). */
+export function teffOf(type) {
+  const x = Math.max(TEFF_TYPES[0], Math.min(TEFF_TYPES[1], type));
+  const kelvin = TEFF_POLY.reduceRight((acc, c) => acc * x + c, 0);
+  return { kelvin, below: type > TEFF_TYPES[1] };
+}
+
+/**
+ * The colour a dwarf at `kelvin` is drawn in visible light: a blackbody's
+ * hue (Helland's fit to the blackbody colours, which stays red below
+ * 1000 K), dimmed as the dwarf gets colder, since a T or Y dwarf gives out
+ * almost all its light in the infrared and barely glows to the eye.
+ */
+export function dwarfInk(kelvin) {
+  const t = kelvin / 100;
+  const g = Math.max(0, Math.min(255, 99.4708 * Math.log(t) - 161.1196)) / 255;
+  const b = t <= 19 ? 0 : Math.max(0, Math.min(255, 138.5177 * Math.log(t - 10) - 305.0448)) / 255;
+  const glow = Math.max(0.12, Math.min(1, (kelvin - 400) / 1800));
+  return [1, g, b].map((c) => c * glow);
+}
+
+const KM_PER_PC = 3.0856775814913673e13;
+const S_PER_YR = 3.15576e7;
+const MAS = Math.PI / 180 / 3.6e6;
+
+/**
+ * A dwarf's velocity, parsecs a year: across the sky from its proper motion
+ * at its distance, and along the line of sight from its radial velocity
+ * where that is known (NaN leaves it out).
+ */
+export function dwarfVelocity(pos, pmra, pmdec, rvKms) {
+  const d = Math.hypot(...pos);
+  const ra = Math.atan2(pos[1], pos[0]);
+  const dec = Math.asin(pos[2] / d);
+  const east = [-Math.sin(ra), Math.cos(ra), 0];
+  const north = [-Math.sin(dec) * Math.cos(ra), -Math.sin(dec) * Math.sin(ra), Math.cos(dec)];
+  const radial = Number.isFinite(rvKms) ? (rvKms * S_PER_YR) / KM_PER_PC : 0;
+  return [0, 1, 2].map((j) => d * MAS * (pmra * east[j] + pmdec * north[j]) + radial * (pos[j] / d));
+}
+
+/**
+ * Where the camera comes to rest by a dwarf at `p`, `stop` from it: on the
+ * far side from the Sun and turned `angle` off the Sun's line, so that,
+ * looking at the dwarf, the Sun is in view `angle` beside it. `side` is a
+ * unit vector across the line of sight, saying which way. Returns { eye, F }.
+ */
+export function arrivalView(p, stop, angle, side) {
+  const out = unit(p);
+  const back = out.map((c, j) => c * Math.cos(angle) + side[j] * Math.sin(angle));
+  return { eye: p.map((c, j) => c + back[j] * stop), F: back.map((c) => -c) };
 }
 
 /* ---- what shows at which range ------------------------------------------ */

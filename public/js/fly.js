@@ -33,6 +33,7 @@ import { galacticFrame, milkyWay, R0_PC } from './fly/galaxy.js';
 import {
   readDwarfs, typeColour, CLASS_INK, RINGS_LY, ringLabelAlpha, dwarfPointPx, dwarfLayerGain,
   orbitPose, orbitOfView, angleBetween, flightAt, stopFor, nearestOnScreen, PITCH_LIMIT, BASES,
+  DWARF_RADIUS_RSUN, teffOf, dwarfInk, dwarfVelocity, arrivalView,
 } from './fly/cloud.js';
 import { shells, planetNineShortfall, WISE0855_AB, WISE0855_PC, D6_ONE_VISIT_AB, PLANET_NINE_V, PLANET_NINE_AU, PLANET_NINE_MAX_BETA } from './fly/reach.js';
 
@@ -1304,6 +1305,7 @@ function frame(now) {
   }
   carry();
   scanBodies();
+  nearDwarfGap();
   const before = cam.eye;
   steer(dt);
   // After carry(): riding along with a planet is not flying.
@@ -1311,7 +1313,8 @@ function frame(now) {
   lastNear = nearestStar();
   const extra = drawSystem();
   clockWhereItMatters();
-  const near = view.ir ? null : [...extra, ...lastNear].slice(0, 12);
+  const dwarf = dwarfSphere();
+  const near = view.ir ? null : [...(dwarf ? [dwarf] : []), ...extra, ...lastNear].slice(0, 12);
   const share = surveyShare();
   drawSurvey(share);
   const fromSun = len(cam.eye);
@@ -1495,7 +1498,7 @@ function openCard(entry, { keep = false } = {}) {
   if (s.dwarf) rows.push(...dwarfRows(s.dwarf));
   if (i !== sunIndex) rows.push([t('fly.cardSun'), distanceText(fromSun), () => distanceText(len(at()))]);
   rows.push([t('fly.cardHere'), distanceText(len(sub(p, cam.eye))), () => distanceText(len(sub(at(), cam.eye)))]);
-  // The cloud's flight brought the camera to the dwarf already: a point, with no disc to fly closer to.
+  // The cloud's flight brought the camera to the dwarf already.
   if (s.dwarf) $('card-fly').hidden = true;
   if (s.key === 'wise0855') {
     showRound({ centre: galCentre(p), note: `${t('fly.galHow')} ${t('fly.wiseAlone')}` });
@@ -1561,7 +1564,7 @@ function openCard(entry, { keep = false } = {}) {
   const bodyNote = s.key === 'moon' ? 'fly.moonNoteMap' : surfaceInfo[s.key] ? 'fly.planetNoteMap' : 'fly.planetNote';
   $('card-note').textContent = s.planet ? t(bodyNote) : s.key === 'wise0855'
     ? t('fly.dark')
-    : s.dwarf ? t('fly.dwarfNote', { v: cloud.version })
+    : s.dwarf ? dwarfNote(s.dwarf.k)
     : s.key === 'p9' ? t('fly.p9Note')
     : i >= 0 && i !== sunIndex ? `HIP ${stars.hip[i]} · ${t('fly.cardSource')}` : '';
   const live = [];
@@ -1610,6 +1613,7 @@ function openCard(entry, { keep = false } = {}) {
   if (!keep) {
     if (s.planet) pick({ kind: s.key === 'moon' ? 'moon' : 'planet', key: s.key, index: i });
     else if (i >= 0 && i < stars.firstBody && i !== sunIndex && i !== stars.dark) pick({ kind: 'star', index: i });
+    else if (s.dwarf) pick({ kind: 'dwarf', k: s.dwarf.k });
     else pick(null);
   }
   const star = i >= 0 && i < stars.firstBody && i !== sunIndex && !s.planet;
@@ -1726,9 +1730,11 @@ canvas.addEventListener('pointerup', (e) => {
   // A press that did not drag is a choice of dwarf, or else of star.
   if (p && p.moved < 5 && stars && proj) {
     const k = pickDwarf(p.ox, p.oy);
+    // The dwarf the camera is beside is its sphere, not a choice of where to go.
+    if (k >= 0 && k === nearDwarf && dwarfSphere()) return;
     if (k >= 0) {
       showTip(-1);
-      orbitTo(dwarfAt(k), (stop) => openCard(dwarfEntry(k, stop)));
+      flyToDwarf(k);
       return;
     }
     const got = pickAt(p.ox, p.oy);
@@ -2983,6 +2989,11 @@ function pick(next) {
     next.ends = null;
     next.centre = null;
     next.point = () => next.at;
+  } else if (next.kind === 'dwarf') {
+    next.ink = DRIFT_INK;
+    next.base = () => ORIGIN;
+    next.centre = null;
+    next.ends = dwarfPath(next.k);
   } else if (next.kind === 'star') {
     next.ends = null;
     next.ink = DRIFT_INK;
@@ -3098,7 +3109,7 @@ function drawPicked() {
     setText(els.name, p.name);
     setPlace(els.name, here, 20);
   }
-  const ends = p?.kind === 'star' && p.ends ? [[els.from, -DRIFT_YEARS, 0], [els.to, DRIFT_YEARS, 3]] : [[els.from], [els.to]];
+  const ends = (p?.kind === 'star' || p?.kind === 'dwarf') && p.ends ? [[els.from, -DRIFT_YEARS, 0], [els.to, DRIFT_YEARS, p.ends.length - 3]] : [[els.from], [els.to]];
   for (const [el, years, o] of ends) {
     const at = years ? screenOf([p.ends[o], p.ends[o + 1], p.ends[o + 2]], b, proj) : null;
     setHidden(el, !at);
@@ -3567,7 +3578,8 @@ function placeGalaxy(gain) {
   // own marks say which are the targets.
   const far = gain > 0.3;
   for (const id of ['labels', 'marks', 'sys-labels', 'scale-labels', 'pick-labels']) {
-    const off = far || (id === 'labels' && range > CLOUD_MARKS_PC[0]);
+    // Beside a dwarf the stars' names would crowd round its disc: the Sun is named by its own tag.
+    const off = far || (id === 'labels' && (range > CLOUD_MARKS_PC[0] || Boolean(dwarfSphere())));
     if ($(id).hasAttribute('data-far') !== off) $(id).toggleAttribute('data-far', off);
   }
   const rings = galFrame ? smooth(RINGS_FROM_PC, RINGS_FULL_PC, range) : 0;
@@ -3680,11 +3692,14 @@ let wasDrawnFor = null;
 let wasShown = false;
 const WAS_INK = [1, 0.74, 0.3, 0.45];
 
+/** A pick whose line is a drift or that has none, not an orbit round something: a star, a dwarf, a direction. */
+const noOrbit = (p) => p.kind === 'star' || p.kind === 'dwarf' || p.kind === 'dir';
+
 const samePick = (a, b) => Boolean(a && b) && a.kind === b.kind && a.key === b.key && a.pl === b.pl && a.sb === b.sb;
 
 /** Open a body's card from a list, which picks it; keep the orbit picked before, faint; and frame the new one. */
 function selectAnd(open) {
-  const before = picked?.ends && picked.kind !== 'star' && picked.kind !== 'dir' ? picked : null;
+  const before = picked?.ends && !noOrbit(picked) ? picked : null;
   open();
   if (before && !samePick(before, picked)) {
     wasPick = before;
@@ -3695,7 +3710,7 @@ function selectAnd(open) {
 
 /** Whether the picked thing has an orbit to frame: the card's "whole orbit" is shown for it. */
 function showOrbitButton() {
-  $('card-orbit').hidden = !(picked && picked.kind !== 'star' && picked.kind !== 'dir' && pickedEnds(picked));
+  $('card-orbit').hidden = !(picked && !noOrbit(picked) && pickedEnds(picked));
 }
 
 /** How far above an orbit's plane, seen from its middle, the camera comes to see it whole. */
@@ -3810,7 +3825,7 @@ let kinCentre = -2;
 let earthIndex = -2;
 function quietLabels() {
   const p = picked;
-  const quiet = Boolean(p?.ends) && p.kind !== 'star' && p.kind !== 'dir';
+  const quiet = Boolean(p?.ends) && !noOrbit(p);
   if (earthIndex === -2) earthIndex = named.find((x) => x.key === 'earth')?.index ?? -3;
   kinBody = quiet && (p.kind === 'planet' || p.kind === 'moon') ? p.index : -2;
   kinCentre = !quiet ? -2
@@ -3893,18 +3908,27 @@ const ORBIT_TURN = 2.6;
 /** The camera's orbit: { focus, yaw, pitch, dist, flight }, or null while it flies free. */
 let orbit = null;
 
-/** Fly the orbit to `to` { focus, dist, yaw?, pitch? }, entering it from where the camera stands; `then` on arrival. */
+/**
+ * Fly the orbit to `to` { focus, dist, yaw?, pitch?, dwarf? }, entering it
+ * from where the camera stands; `then` on arrival. `ms` is the flight's
+ * length for a step of one power of ten in distance, and each further one
+ * adds a little: down to a dwarf's own radii is ten of them.
+ */
 function flyOrbit(to, { ms = 3400, then = null } = {}) {
   hideCard();
   autopilot = null;
   pullOut = null;
   carried = null;
   setTrip(null);
+  // A dwarf's path is put away once the camera leaves it for somewhere else.
+  if (picked?.kind === 'dwarf' && picked.k !== to.dwarf) pick(null);
   if (!orbit) orbit = orbitOfView(galFrame, cam.eye, cam.F, Math.max(len(sub(to.focus, cam.eye)), 1e-9));
+  orbit.dwarf = to.dwarf ?? -1;
+  const decades = Math.abs(Math.log10(to.dist / orbit.dist));
   orbit.flight = {
     from: { focus: orbit.focus, dist: orbit.dist },
     to: { yaw: orbit.yaw, pitch: orbit.pitch, ...to },
-    t0: performance.now(), ms: reduceMotion ? 1 : ms, then,
+    t0: performance.now(), ms: reduceMotion ? 1 : ms + 300 * Math.max(0, decades - 1), then,
   };
   $('hint').dataset.gone = 'true';
   wake();
@@ -3958,11 +3982,24 @@ function dragOrbit(dx, dy) {
   orbit.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, orbit.pitch + dy * ORBIT_PER_PX));
 }
 
-/** The wheel in the orbit: closer or farther, at once. */
+/**
+ * The wheel in the orbit: closer or farther, at once. Beside a dwarf it comes
+ * no nearer than its surface allows, and backing a few stops' worth away
+ * from it goes back out to the cloud, ten powers of ten in one flight.
+ */
 function dollyOrbit(deltaPx) {
+  // The rest of a wheel's turn that sent the camera back out is not a new step.
+  if (orbit.flight?.leaving) return;
   orbit.flight = null;
-  const nearest = len(orbit.focus) < 1e-9 ? ORBIT_NEAREST_SUN : ORBIT_NEAREST;
+  const nearest = orbit.dwarf >= 0 ? 1.5 * DWARF_RPC : len(orbit.focus) < 1e-9 ? ORBIT_NEAREST_SUN : ORBIT_NEAREST;
   orbit.dist = Math.max(nearest, Math.min(ORBIT_FARTHEST, orbit.dist * Math.exp(ORBIT_WHEEL * deltaPx)));
+  if (orbit.dwarf >= 0 && orbit.dist > DWARF_BACK * DWARF_STOP) backToCloud();
+}
+
+/** Out to the cloud round the Sun, as the neighbourhood's chip goes, the way the camera faces kept. */
+function backToCloud() {
+  flyOrbit({ focus: [0, 0, 0], ...NEAR_VIEW }, { ms: 2600 });
+  orbit.flight.leaving = true;
 }
 
 /**
@@ -3980,6 +4017,83 @@ function orbitTo(p, open) {
   flyOrbit({ focus: p, dist: stop, yaw: end.yaw, pitch: end.pitch }, { then: () => { open(stop); wake(); } });
 }
 
+/*
+ * A dwarf close up: the camera comes to STOP_RADII of its radius, as to a
+ * star, where it is a disc a fifth of the view across, and stands a little
+ * off the line from the Sun, so that the Sun is in view beside it. The
+ * sphere is drawn from its type alone (cloud.js): about Jupiter's size, in
+ * the colour and brightness its temperature gives.
+ */
+const DWARF_RPC = DWARF_RADIUS_RSUN * R_SUN_PC;
+const DWARF_STOP = STOP_RADII * DWARF_RPC;
+const SUN_BESIDE = 25 * Math.PI / 180;
+/** Backed off this many stops from a dwarf, the camera goes back to the cloud. */
+const DWARF_BACK = 4;
+/** The dwarf flown to last: drawn as a sphere while the camera is within this of it, parsecs. */
+const DWARF_SHOWN_PC = 0.01;
+let nearDwarf = -1;
+
+/** Fly to dwarf k and open its card there, the Sun in view on the side away from the card. */
+function flyToDwarf(k) {
+  const p = dwarfAt(k);
+  const across = norm(cross(norm(p), galFrame.pole));
+  const view = (side) => {
+    const { eye, F } = arrivalView(p, DWARF_STOP, SUN_BESIDE, side);
+    return orbitOfView(galFrame, eye, F, DWARF_STOP);
+  };
+  let end = view(across);
+  // The card stands at the right: the Sun goes to the left of the dwarf.
+  const pose = orbitPose(galFrame, { ...end, focus: p });
+  if (dot(norm(sub([0, 0, 0], pose.eye)), cross(pose.F, pose.U)) > 0) end = view(across.map((c) => -c));
+  nearDwarf = k;
+  flyOrbit({ focus: p, dist: DWARF_STOP, yaw: end.yaw, pitch: end.pitch, dwarf: k }, {
+    then: () => {
+      openCard(dwarfEntry(k, DWARF_STOP));
+      wake();
+    },
+  });
+}
+
+/** The dwarf flown to, as the renderer's near-body list takes a sphere; null once the camera is away from it. */
+function dwarfSphere() {
+  if (nearDwarf < 0 || !cloud) return null;
+  const pos = dwarfAt(nearDwarf);
+  if (len(sub(pos, cam.eye)) > DWARF_SHOWN_PC) return null;
+  return { index: -1, pos, rpc: DWARF_RPC, col: dwarfInk(teffOf(cloud.type[nearDwarf]).kelvin) };
+}
+
+/** Beside the dwarf, the keys' pace is set by the distance to its surface, as beside a star. */
+function nearDwarfGap() {
+  if (nearDwarf < 0 || !cloud) return;
+  gap = Math.min(gap, Math.max(len(sub(dwarfAt(nearDwarf), cam.eye)) - DWARF_RPC, 1e-12));
+}
+
+/**
+ * A dwarf's path, ten thousand years each way, as segment ends from the Sun;
+ * null with no proper motion. The line is drawn as the renderer's lines are,
+ * relative to the eye in single precision, which beside the dwarf, a few of
+ * its radii from it, is too coarse for one segment a tenth of a parsec long:
+ * it would miss the dwarf. So it is cut at every power of ten of years, from
+ * ten thousand down to a ten-thousandth, and the segments by the dwarf are short.
+ */
+const PATH_YEARS = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((e) => 10 ** e);
+function dwarfPath(k) {
+  const [pmra, pmdec] = [cloud.pm[k * 2], cloud.pm[k * 2 + 1]];
+  if (!Number.isFinite(pmra) || !Number.isFinite(pmdec)) return null;
+  const p = dwarfAt(k);
+  const v = dwarfVelocity(p, pmra, pmdec, cloud.rv[k]);
+  const years = [...PATH_YEARS.map((y) => -y).reverse(), 0, ...PATH_YEARS];
+  const out = [];
+  for (let i = 0; i + 1 < years.length; i++) out.push(...add(p, v, years[i]), ...add(p, v, years[i + 1]));
+  return Float64Array.from(out);
+}
+
+/** The card's note for a dwarf: drawn from its type, and dim if it is a T or Y; then its source. */
+function dwarfNote(k) {
+  const cold = cloud.type[k] >= 20;
+  return [t('fly.dwarfDrawn'), cold && t('fly.dwarfDim'), t('fly.dwarfNote', { v: cloud.version })].filter(Boolean).join(' ');
+}
+
 /** A dwarf as the card takes it: a named place with its row of the sheet. */
 function dwarfEntry(k, stop) {
   const [name, spt, err] = cloud.rows[k];
@@ -3990,10 +4104,25 @@ function dwarfEntry(k, stop) {
 function dwarfRows({ k, spt, err }) {
   const basis = BASES[cloud.basis[k]];
   const e = err == null ? '' : t('fly.dwarfErr', { d: distanceText(err) });
+  const teff = teffOf(cloud.type[k]);
   return [
     [t('fly.cardType'), spt],
+    [t('fly.cardTemp'), t(teff.below ? 'fly.dwarfTeffBelow' : 'fly.dwarfTeff', { k: fmt(Math.round(teff.kelvin / 10) * 10, 0) })],
     [t('fly.cardDistHow'), basis === 'plx' ? t('fly.dwarfPlx', { e }) : t('fly.dwarfEstimated', { band: basis, e })],
+    ...dwarfMotionRow(k),
   ];
+}
+
+/** The card's row for a dwarf's path: how fast it crosses the sky, and whether its motion along the line of sight is in it. */
+function dwarfMotionRow(k) {
+  const [pmra, pmdec] = [cloud.pm[k * 2], cloud.pm[k * 2 + 1]];
+  if (!Number.isFinite(pmra) || !Number.isFinite(pmdec)) return [];
+  const mu = Math.hypot(pmra, pmdec) / 1000;
+  const words = { mu: fmt(mu, mu < 0.1 ? 3 : 2), y: fmt(DRIFT_YEARS, 0) };
+  const rv = cloud.rv[k];
+  return [[t('fly.driftH'), Number.isFinite(rv)
+    ? t('fly.dwarfPathRv', { ...words, rv: fmt(rv, 1) })
+    : t('fly.dwarfPath', words)]];
 }
 
 /* The dwarf under the pointer: found on the CPU, at most every 60 ms. */
