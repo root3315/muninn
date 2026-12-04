@@ -24,6 +24,8 @@ in float aIr;
 uniform bool uIR;
 uniform float uFocalPx;
 uniform float uMaxPoint;
+// The widest a star's glow may spread, in pixels before the device's scale.
+uniform float uGlowMax;
 uniform int uSkip[12];
 uniform vec4 uNear;
 uniform vec3 uEye;
@@ -76,7 +78,7 @@ void main() {
   }
   // The star's own disc, at its real size: its radius over its distance.
   float disc = aRad * R_SUN_PC / c.z * uFocalPx;
-  float glow = clamp(uPx * (1.2 + 1.6 * log(1.0 + flux)), uPx, 48.0 * uPx);
+  float glow = clamp(uPx * (1.2 + 1.6 * log(1.0 + flux)), uPx, uGlowMax * uPx);
   float size = min(max(glow, 2.0 * disc + 4.0 * uPx), uMaxPoint);
   gl_PointSize = size;
   vDisk = disc > 0.75 * uPx ? min(1.0, 2.0 * disc / size) : 0.0;
@@ -349,6 +351,95 @@ uniform vec4 uInk;
 out vec4 outColour;
 void main() { outColour = uInk; }`;
 
+// The Milky Way model (galaxy.js) seen from outside: soft points, added.
+// Drawn only once the camera is far enough out for it to mean anything.
+const GALAXY_VS = `#version 300 es
+in vec3 aPos;
+in vec3 aCol;
+uniform vec3 uEye;
+uniform vec3 uR;
+uniform vec3 uU;
+uniform vec3 uF;
+uniform vec2 uFocal;
+uniform float uPx;
+uniform float uGain;
+out vec3 vCol;
+void main() {
+  vec3 rel = aPos - uEye;
+  float z = dot(rel, uF);
+  if (z <= 1.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  gl_Position = vec4(dot(rel, uR) / z * uFocal.x, dot(rel, uU) / z * uFocal.y, 0.0, 1.0);
+  gl_PointSize = 2.2 * uPx;
+  vCol = aCol * uGain;
+}`;
+
+const GALAXY_FS = `#version 300 es
+precision mediump float;
+in vec3 vCol;
+out vec4 outColour;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float a = max(0.0, 1.0 - d * d);
+  outColour = vec4(vCol * a, 0.0);
+}`;
+
+// Layers of dots, each drawn whole: the ultracool dwarfs (cloud.js), the
+// small bodies SPHEREx saw, the galaxies. Every dot one size on the screen
+// whatever its distance (times its own `aSize`, 1 where a layer has none),
+// so a cloud's depth is read as it turns, not from sizes. A hard core, a
+// little whitened, in a soft halo of its colour: added, as starlight is, so
+// where they crowd they brighten.
+const DOTS_VS = `#version 300 es
+in vec3 aPos;
+in vec4 aCol;
+in float aSize;
+uniform vec3 uEye;
+uniform vec3 uR;
+uniform vec3 uU;
+uniform vec3 uF;
+uniform vec2 uFocal;
+uniform float uSize;
+uniform float uGain;
+// Nearer than this, parsecs, a dot is left out: a dwarf the camera has come
+// to is drawn as a sphere, from exact coordinates, and its point would sit
+// beside it.
+uniform float uClear;
+out vec4 vCol;
+void main() {
+  vec3 rel = aPos - uEye;
+  float z = dot(rel, uF);
+  if (z <= 1e-3 * length(rel) || length(rel) < uClear) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  gl_Position = vec4(dot(rel, uR) / z * uFocal.x, dot(rel, uU) / z * uFocal.y, 0.0, 1.0);
+  gl_PointSize = uSize * aSize;
+  vCol = vec4(aCol.rgb, aCol.a * uGain);
+}`;
+
+const DOTS_FS = `#version 300 es
+precision mediump float;
+in vec4 vCol;
+out vec4 outColour;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  float core = 1.0 - smoothstep(0.14, 0.24, r2);
+  float halo = exp(-r2 * 4.0) * 0.55;
+  vec3 c = mix(vCol.rgb, vec3(1.0), 0.15) * core + vCol.rgb * halo;
+  // Its own cover as well as its light: where the survey's sky shows through
+  // the canvas, a dot with none would be composited as light with no
+  // coverage, and burn white.
+  vec3 lit = c * vCol.a;
+  outColour = vec4(lit, min(1.0, max(lit.r, max(lit.g, lit.b))));
+}`;
+
 function compile(gl, vs, fs, attributes = []) {
   const program = gl.createProgram();
   attributes.forEach((name, i) => gl.bindAttribLocation(program, i, name));
@@ -389,6 +480,11 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
   const reliefs = new Map();
   const skyProg = compile(gl, SKY_VS, SKY_FS);
   const nearProg = compile(gl, SKY_VS, NEAR_FS);
+  const galaxyProg = compile(gl, GALAXY_VS, GALAXY_FS, ['aPos', 'aCol']);
+  let galaxy = null;
+  const dotsProg = compile(gl, DOTS_VS, DOTS_FS, ['aPos', 'aCol', 'aSize']);
+  /** The dots' layers by name: { vao, count }. */
+  const dots = new Map();
   const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
 
   const vao = gl.createVertexArray();
@@ -482,6 +578,39 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       reliefs.set(key, tex);
     },
 
+    /** The Milky Way model's points, { pos, col } (galaxy.js), uploaded once. */
+    setGalaxy({ pos, col }) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      for (const [i, data] of [[0, pos], [1, col]]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0);
+      }
+      gl.bindVertexArray(null);
+      galaxy = { vao, count: pos.length / 3 };
+    },
+
+    /**
+     * A layer of dots, by name, uploaded once: { pos, col, size }, three
+     * numbers a dot for its place, four for its colour and brightness, and
+     * optionally one for its size against the layer's.
+     */
+    setDots(name, { pos, col, size = null }) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      for (const [i, data, n] of [[0, pos, 3], [1, col, 4], [2, size, 1]]) {
+        if (!data) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, n, gl.FLOAT, false, 0, 0);
+      }
+      gl.bindVertexArray(null);
+      dots.set(name, { vao, count: pos.length / 3, sized: Boolean(size) });
+    },
+
     setLiveLines(data, ink, name = 'system') {
       if (!data || !data.length) { delete live[name]; return; }
       if (!liveBufs[name]) {
@@ -524,9 +653,10 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
      * Where it shows, this canvas is clear, its own band is left out, and
      * the catalogue's stars are dimmed to the same degree: the survey is the
      * picture of them seen from the Sun, the stars in 3-D the picture from
-     * anywhere else.
+     * anywhere else. starDim, 0 to 1, quiets the catalogue's stars further,
+     * behind the dwarfs' cloud; glowMax caps how far a star's glow spreads.
      */
-    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0 }) {
+    draw({ eye, R, U, F, fov, limit = 8.5, near = null, ir = false, show = () => true, survey = 0, galaxyGain = 0, band = 1, dotLayers = [], starDim = 0, glowMax = 48 }) {
       const { w, h, dpr } = fit();
       const fy = 1 / Math.tan((fov * Math.PI) / 360);
       const focal = [fy * (h / w), fy];
@@ -534,7 +664,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       gl.clearColor(0, 0, 0, 1 - survey);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
-      if (skyTex && survey < 0.999) {
+      if (skyTex && survey < 0.999 && band > 0.001) {
         gl.enable(gl.BLEND);
         // Its light added; the cover the clear left, kept.
         gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
@@ -545,7 +675,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
         gl.uniform2fv(skyProg.u.Focal, focal);
         gl.uniform2f(skyProg.u.Size, w, h);
         // The band behind, quieter than the stars in front of it.
-        gl.uniform1f(skyProg.u.Dim, 0.45 * (1 - survey));
+        gl.uniform1f(skyProg.u.Dim, 0.45 * (1 - survey) * band);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, skyTex);
         gl.uniform1i(skyProg.u.Sky, 0);
@@ -553,11 +683,47 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
+      if (galaxy && galaxyGain > 0.001) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.useProgram(galaxyProg.program);
+        gl.uniform3fv(galaxyProg.u.Eye, eye);
+        gl.uniform3fv(galaxyProg.u.R, R);
+        gl.uniform3fv(galaxyProg.u.U, U);
+        gl.uniform3fv(galaxyProg.u.F, F);
+        gl.uniform2fv(galaxyProg.u.Focal, focal);
+        gl.uniform1f(galaxyProg.u.Px, dpr);
+        gl.uniform1f(galaxyProg.u.Gain, 0.22 * galaxyGain);
+        gl.bindVertexArray(galaxy.vao);
+        gl.drawArrays(gl.POINTS, 0, galaxy.count);
+      }
+
+      // Each layer of dots: { name, px (its dots' size, CSS pixels), gain, clear (parsecs) }.
+      for (const { name, px, gain, clear = 0 } of dotLayers) {
+        const layer = dots.get(name);
+        if (!layer || gain <= 0.001) continue;
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.useProgram(dotsProg.program);
+        gl.uniform3fv(dotsProg.u.Eye, eye);
+        gl.uniform3fv(dotsProg.u.R, R);
+        gl.uniform3fv(dotsProg.u.U, U);
+        gl.uniform3fv(dotsProg.u.F, F);
+        gl.uniform2fv(dotsProg.u.Focal, focal);
+        gl.uniform1f(dotsProg.u.Size, px * dpr);
+        gl.uniform1f(dotsProg.u.Gain, gain);
+        gl.uniform1f(dotsProg.u.Clear, clear);
+        gl.bindVertexArray(layer.vao);
+        // A layer with no sizes of its own: every dot the layer's size.
+        if (!layer.sized) gl.vertexAttrib1f(2, 1);
+        gl.drawArrays(gl.POINTS, 0, layer.count);
+      }
+
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.useProgram(starProg.program);
       gl.uniform1i(starProg.u.Stored, Math.min(stored, 2147483647));
-      gl.uniform1f(starProg.u.StarGain, 1 - survey);
+      gl.uniform1f(starProg.u.StarGain, (1 - survey) * (1 - starDim));
       gl.uniform3fv(starProg.u.Eye, eye);
       gl.uniform3fv(starProg.u.R, R);
       gl.uniform3fv(starProg.u.U, U);
@@ -568,6 +734,7 @@ export function createSpace(canvas, { stars, sky, stored = Infinity }) {
       gl.uniform1f(starProg.u.Px, dpr);
       gl.uniform1f(starProg.u.FocalPx, (fy * h) / 2);
       gl.uniform1f(starProg.u.MaxPoint, maxPoint);
+      gl.uniform1f(starProg.u.GlowMax, glowMax);
       const nears = (Array.isArray(near) ? near : near ? [near] : []).slice(0, 12);
       // The spheres are drawn exactly; their points are left out of the star pass.
       // A body drawn as a sphere is left out of the point pass: its point,

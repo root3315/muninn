@@ -21,6 +21,12 @@
 <link rel="modulepreload" href="js/fly/solar.js">
 <link rel="modulepreload" href="js/fly/relief.js">
 <link rel="modulepreload" href="js/fly/orbits.js">
+<link rel="modulepreload" href="js/fly/cloud.js">
+<link rel="modulepreload" href="js/fly/smallbodies.js">
+<link rel="modulepreload" href="js/fly/galaxies.js">
+<link rel="modulepreload" href="js/fly/stage.js">
+<link rel="modulepreload" href="js/fly/stagecalc.js">
+<link rel="modulepreload" href="js/fly/portrait3d.js">
 <link rel="modulepreload" href="js/exovision.js">
 <link rel="modulepreload" href="js/catalog.js">
 <link rel="modulepreload" href="js/datafiles.js">
@@ -69,18 +75,43 @@
     <span data-i18n="fly.backToSky"></span>
   </button>
 
+  <!-- The arrival stage: SPHEREx's frame of the place and the body's 3-D portrait, in the free part of the view. -->
+  <div class="fly-stage" id="stage" hidden>
+    <figure class="fly-stage__sq" id="stage-frame" data-state="reading">
+      <figcaption class="fly-stage__top" id="stage-frame-top"></figcaption>
+      <div class="fly-stage__pic">
+        <img id="stage-frame-img" alt="" decoding="async" hidden>
+        <canvas id="stage-live" width="280" height="280"></canvas>
+        <span class="fly-stage__reticle" aria-hidden="true"></span>
+      </div>
+      <p class="fly-stage__foot" id="stage-frame-foot"></p>
+    </figure>
+    <figure class="fly-stage__sq" id="stage-portrait">
+      <figcaption class="fly-stage__cap">
+        <span class="fly-stage__title" data-i18n="stage.title"></span>
+        <span class="fly-stage__honesty" id="stage-portrait-honesty"></span>
+        <span class="fly-stage__numbers" id="stage-portrait-numbers"></span>
+      </figcaption>
+      <canvas class="fly-stage__canvas" id="stage-portrait-canvas"></canvas>
+    </figure>
+  </div>
+
   <aside class="fly-card" id="card" hidden aria-live="polite">
     <button type="button" class="fly-card__close" id="card-close" data-i18n-label="fly.close" data-i18n-title="fly.close">×</button>
+    <!-- What kind of thing it is, its name and place on the sky, and a line on what it is. -->
+    <span class="fly-card__badge" id="card-badge" hidden></span>
     <h2 class="fly-card__title" id="card-title"></h2>
+    <p class="fly-card__coords num" id="card-coords" hidden></p>
+    <p class="fly-card__blurb" id="card-blurb" hidden></p>
     <!-- What it goes round, and what else goes round the same centre: filled for each card. -->
     <section class="fly-round" id="card-round" hidden></section>
     <p class="fly-card__note" id="card-note"></p>
     <dl class="fly-card__rows" id="card-rows"></dl>
     <div class="fly-card__acts">
-      <button type="button" class="as-open" id="card-fly" data-i18n="fly.flyHere"></button>
+      <a class="as-open fly-card__frames" id="card-frames" data-i18n="fly.frames"></a>
+      <a class="as-open fly-card__frames" id="card-exo" hidden target="_blank" rel="noopener" data-i18n="fly.openExo"></a>
+      <button type="button" class="as-toggle" id="card-fly" data-i18n="fly.flyHere"></button>
       <button type="button" class="as-toggle" id="card-orbit" hidden data-i18n="fly.seeOrbit"></button>
-      <a class="as-toggle fly-card__frames" id="card-frames" data-i18n="fly.frames"></a>
-      <a class="as-toggle fly-card__frames" id="card-exo" hidden target="_blank" rel="noopener" data-i18n="exo.open"></a>
     </div>
   </aside>
 
@@ -94,8 +125,41 @@
   <!-- What the 4.6 µm view is, while it is on: an estimate, said where it is seen. -->
   <p class="fly-note" id="read-note" hidden></p>
 
-  <!-- Two rows: where to go; then what to show, the clock and where you are. -->
+  <!-- Out among the model's points: where the Sun and the centre are, how far a thousand light years is. -->
+  <div class="fly-labels fly-gal" id="gal-labels" hidden>
+    <span class="fly-gal__tag fly-gal__tag--sun" id="gal-sun"><span data-i18n="fly.youHere"></span></span>
+    <span class="fly-gal__tag" id="gal-centre" data-i18n="fly.galCentreTag"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-0" data-i18n="fly.ring25"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-1" data-i18n="fly.ring50"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-2" data-i18n="fly.ring100"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-3" data-i18n="fly.ring250"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-4" data-i18n="fly.ring1k"></span>
+    <span class="fly-gal__tag fly-gal__tag--ring" id="gal-ring-5" data-i18n="fly.ring10k"></span>
+  </div>
+  <p class="fly-note fly-gal__note" id="gal-note" hidden data-i18n="fly.galModel"></p>
+
+  <!-- The dots of each scale: the targets marked among the dwarfs, what the dots are, and the one under the pointer. -->
+  <div class="fly-labels" id="cloud-marks" hidden></div>
+  <div class="fly-labels"><span class="fly-centre fly-centre--point" id="cloud-focus" hidden></span></div>
+  <details class="fly-legend" id="cloud-legend" open hidden>
+    <summary id="cloud-legend-h"></summary>
+    <ul class="fly-legend__list" id="cloud-legend-list"></ul>
+    <p class="fly-legend__foot" id="cloud-legend-foot"></p>
+  </details>
+  <div class="fly-tip" id="cloud-tip" hidden role="tooltip">
+    <strong class="fly-tip__name" id="cloud-tip-name"></strong>
+    <span class="fly-tip__fact" id="cloud-tip-fact"></span>
+    <span class="fly-tip__note" id="cloud-tip-note" hidden></span>
+    <span class="fly-tip__go" data-i18n="fly.tipGo"></span>
+  </div>
+
+  <!-- Three rows: the scale and where you are; where to go; then what to show, the clock and how fast. -->
   <section class="as-dock fly-dock" id="dock">
+    <!-- The four scales as one switch, and where the camera is, said in words. -->
+    <div class="as-dock__row fly-dock__row fly-dock__head">
+      <div class="fly-modes" id="scales" role="group" data-i18n-label="fly.scale"></div>
+      <p class="fly-status" id="status" aria-live="off"></p>
+    </div>
     <div class="as-dock__row fly-dock__row">
       <span class="as-wave__name fly-dock__to" data-i18n="fly.to"></span>
       <div class="as-bands fly-dest" id="dest"></div>

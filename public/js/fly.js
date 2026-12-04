@@ -6,6 +6,8 @@
  * star and the autopilot takes you to a few of its own radii from it, where
  * it is a disc at its real size. Any star can be pressed: its card says what
  * the catalogue knows of it, and opens SPHEREx's frames of it in the tool.
+ * The Sun's neighbourhood is the ultracool dwarfs' cloud, which the camera
+ * goes round instead: drag turns it, the wheel comes closer.
  *
  * The address keeps where you are: #x=…&y=…&z=… in parsecs.
  */
@@ -26,6 +28,18 @@ import { temperatureOf, luminosityOf, radiusOf, vMinusW2, vFromHp, R_SUN_PC, T_S
 import { solarSystem, orbits as solarOrbits, moonOrbit, bodyAxes, FACTS, MOONS_AS_OF, AU_PC } from './fly/solar.js';
 import { orbitOf, offsetAt, anomalyAt, ellipseEnds, skyFrame, habitableZone, zoneOf, matchHosts, skyVelocity } from './fly/orbits.js';
 import { drawable, orbitPath, positionAt } from './orbit.js';
+import { createStage } from './fly/stage.js';
+import { portraitOf } from './fly/stagecalc.js';
+import { formatRA, formatDec } from './catalog.js';
+import { galacticFrame, milkyWay, R0_PC } from './fly/galaxy.js';
+import {
+  readDwarfs, typeColour, CLASS_INK, RINGS_LY, ringLabelAlpha, dwarfPointPx, dwarfLayerGain,
+  orbitPose, orbitOfView, angleBetween, flightAt, stopFor, nearestOnScreen, PITCH_LIMIT, BASES, pickRingSample,
+  DWARF_RADIUS_RSUN, teffOf, dwarfInk, dwarfVelocity, arrivalView,
+} from './fly/cloud.js';
+import { readBodies, bodiesGain, stopForBody, dateOfMjd, KINDS, BODY_PX } from './fly/smallbodies.js';
+import { readGalaxies, galaxyLook } from './fly/galaxies.js';
+import { readGcns } from './fly/gcns.js';
 import { shells, planetNineShortfall, WISE0855_AB, WISE0855_PC, D6_ONE_VISIT_AB, PLANET_NINE_V, PLANET_NINE_AU, PLANET_NINE_MAX_BETA } from './fly/reach.js';
 
 const $ = (id) => document.getElementById(id);
@@ -340,6 +354,7 @@ function distanceText(pc) {
   // Beside a planet AU are too coarse: kilometres, as a spacecraft would say.
   if (pc * AU_PER_PC < 0.01) return t('fly.km', { n: num(pc * KM_PER_PC, 0) });
   if (l < 0.01) return t('fly.au', { n: num(pc * AU_PER_PC, pc * AU_PER_PC < 10 ? 2 : 0) });
+  if (l >= 1e6) return t('fly.mly', { n: num(l / 1e6, l < 1e7 ? 1 : 0) });
   return t('fly.ly', { n: num(l, l < 10 ? 2 : l < 100 ? 1 : 0) });
 }
 const nameOf = (s) => (getLanguage() === 'ru' ? s.ru : s.en);
@@ -421,7 +436,7 @@ function buildLabels() {
   labels = named.map((s) => {
     const el = document.createElement('button');
     el.type = 'button';
-    el.className = `fly-label${s.target ? ' fly-label--target' : ''}`;
+    el.className = `fly-label${s.target ? ' fly-label--target' : ''}${s.planet ? ' fly-label--planet' : ''}`;
     el.innerHTML = '<span class="fly-label__dot"></span><span class="fly-label__name"></span><span class="fly-label__far num"></span>';
     el.addEventListener('click', () => openCard(s));
     $('labels').append(el);
@@ -431,6 +446,7 @@ function buildLabels() {
 }
 
 function nameLabels() {
+  if ($('scales')) buildScales();
   for (const { s, el } of labels) {
     el.querySelector('.fly-label__name').textContent = nameOf(s);
     // A brown dwarf gives almost no visible light: its ring marks a place the eye sees nothing.
@@ -579,6 +595,12 @@ function stepFov() {
 function steer(dt) {
   stepFov();
   if (stepPullOut()) return;
+  // A flight of the free kind (a destination, the card's Fly here) leaves the orbit.
+  if (autopilot) leaveOrbit();
+  if (orbit) {
+    stepOrbit(dt);
+    return;
+  }
   if (autopilot?.follow) {
     const to = autopilot.follow();
     if (to) {
@@ -710,7 +732,11 @@ async function loadSurfaces() {
     const plain = `data/fly/tex/${m.file}`;
     img.addEventListener('error', () => { if (img.getAttribute('src') !== plain) img.src = plain; }, { once: true });
     img.src = dataUrl(plain);
-    img.decode().then(() => { space.setMap(key, img); wake(); }).catch(() => {});
+    img.decode().then(() => {
+      space.setMap(key, img);
+      surfaceImages.set(key, img);
+      wake();
+    }).catch(() => {});
   }
 }
 
@@ -825,11 +851,15 @@ function nearestStar() {
   const focalPx = (canvas.clientHeight * dpr / 2) / Math.tan((FOV * Math.PI) / 360);
   const chosen = [];
   const F = cam.F;
+  const amongDwarfs = Boolean(cloud) && Math.hypot(ex, ey, ez) > 10;
   for (let s = 0; s < TOP; s++) {
     const i = topI[s];
     if (i < 0) break;
     const discPx = topK[s] * R_SUN_PC * focalPx;
-    if (s >= 2 && discPx < 0.5) break;
+    // Out among the dwarfs no star has a disc to see: the two always drawn as
+    // spheres would only spread their scattered light, two orange glows
+    // with no name, over the cloud.
+    if ((s >= 2 || amongDwarfs) && discPx < 0.5) break;
     // Behind the eye a sphere would cost a full-screen pass for nothing.
     const dx = p[i * 3] - ex;
     const dy = p[i * 3 + 1] - ey;
@@ -933,10 +963,42 @@ function readout() {
   // The nearest named place only while it is near: a light year out, among
   // the stars, it is a name from across the room and says nothing of here.
   setText($('read'), [
-    t('fly.fromSun', { d: distanceText(fromSun) }),
-    speedText(shownSpeed),
+    // Turning round the cloud is not travelling: its speed would read as light speeds.
+    !orbit && speedText(shownSpeed),
     nearName && nearD < NEAREST_SAID_PC && t('fly.nearest', { name: nameOf(nearName), d: distanceText(nearD) }),
   ].filter(Boolean).join('  ·  '));
+  setText($('status'), statusText(fromSun));
+}
+
+/**
+ * Where the camera is, in words, for the dock's head: the scale, how far
+ * from the Sun, what is drawn here and how many, and what the pointer is on.
+ */
+function statusText(fromSun) {
+  const scale = shownScale ?? scaleOf(fromSun);
+  const drawn = drawnWords(scale, fromSun);
+  const on = hovered ? tipWords(hovered)[0] : null;
+  return [
+    t('fly.statusWhere', { scale: t(`fly.scale.${scale}`), d: distanceText(fromSun) }),
+    drawn,
+    on && t('fly.statusOn', { name: on }),
+  ].filter(Boolean).join('  ·  ');
+}
+
+/** What the scale draws, counted. */
+function drawnWords(scale, fromSun) {
+  if (scale === 'solar') return bodies ? t('fly.drawnSolar', { n: fmt(bodies.count, 0) }) : '';
+  if (scale === 'near') {
+    return [
+      cloud && t('fly.drawnDwarfs', { n: fmt(cloud.count, 0) }),
+      gcns && gcnsOn && t('fly.drawnGcns', { n: fmt(gcns.count + (gaiaFar?.count ?? 0), 0) }),
+      starCount && t('fly.drawnHip', { n: fmt(starCount, 0) }),
+    ].filter(Boolean).join(', ');
+  }
+  if (scale === 'galaxy') {
+    return galaxies && fromSun > GALAXIES_PC[0] ? t('fly.drawnGalaxies', { n: fmt(galaxies.count, 0) }) : t('fly.drawnModel');
+  }
+  return '';
 }
 
 /**
@@ -1071,16 +1133,20 @@ function placeLabels() {
   }
   // Two names on one spot are read as neither: the nearer body keeps its own.
   // A name hidden by its disc still keeps the spot, as it always has. The
-  // picked body and what it goes round are placed first.
-  kept.sort((p, q) => (q.kin - p.kin) || (p.d - q.d));
+  // picked body and what it goes round are placed first; then the names
+  // already shown, so that two names near each other do not take turns
+  // frame by frame as the view turns. A name crowded out fades and keeps
+  // gliding with its star, ready to come back.
+  kept.sort((p, q) => (q.kin - p.kin) || (Number(Boolean(q.label.shown)) - Number(Boolean(p.label.shown))) || (p.d - q.d));
   for (const k of kept) {
     const far = distanceText(k.d);
     labelBox(k.at, nameOf(k.label.s).length + far.length, probe);
-    if (crowded(probe) || offLimits(probe)) k.hidden = true;
-    else takeBox(probe);
+    const crowdedOut = !k.hidden && (crowded(probe) || offLimits(probe));
+    if (!k.hidden && !crowdedOut) takeBox(probe);
     const { el } = k.label;
     setHidden(el, k.hidden);
-    k.label.shown = !k.hidden;
+    if (el.hasAttribute('data-off') !== crowdedOut) el.toggleAttribute('data-off', crowdedOut);
+    k.label.shown = !k.hidden && !crowdedOut;
     if (k.hidden) continue;
     setPlace(el, k.at);
     if (!k.label.farEl) k.label.farEl = el.querySelector('.fly-label__far');
@@ -1236,9 +1302,13 @@ let paused = embedded;
 let looping = false;
 addEventListener('message', (e) => {
   if (e.origin !== location.origin) return;
-  if (e.data?.type === 'muninn:pause') paused = true;
+  if (e.data?.type === 'muninn:pause') {
+    paused = true;
+    stage?.pause();
+  }
   if (e.data?.type === 'muninn:resume' && paused) {
     paused = false;
+    stage?.resume();
     wake();
   }
 });
@@ -1288,6 +1358,7 @@ function frame(now) {
   }
   carry();
   scanBodies();
+  nearDwarfGap();
   const before = cam.eye;
   steer(dt);
   // After carry(): riding along with a planet is not flying.
@@ -1295,10 +1366,33 @@ function frame(now) {
   lastNear = nearestStar();
   const extra = drawSystem();
   clockWhereItMatters();
-  const near = view.ir ? null : [...extra, ...lastNear].slice(0, 12);
-  const share = surveyShare();
+  const dwarf = dwarfSphere();
+  const near = view.ir ? null : [...(dwarf ? [dwarf] : []), ...extra, ...lastNear].slice(0, 12);
+  const fromSun = len(cam.eye);
+  // Turning round the Sun from above the planets: the planets and the small
+  // bodies are the picture. The sky seen from the Earth, its bright band and
+  // the far stars' names would stand behind them as clutter.
+  const overSolar = Boolean(orbit) && fromSun < SOLAR_CLEAR_PC;
+  const share = overSolar ? 0 : surveyShare();
   drawSurvey(share);
-  proj = space.draw({ ...basis(), fov: FOV, near, ir: view.ir, show: () => view.reach, survey: share });
+  $('labels').toggleAttribute('data-solar', overSolar);
+  // Far out, the model of a few pixels is dimmed rather than burnt white.
+  const galaxyGain = smooth(GALAXY_FROM_PC, GALAXY_FULL_PC, fromSun) * Math.min(1, MODEL_DIM_PC / fromSun);
+  proj = space.draw({
+    ...basis(), fov: FOV, near, ir: view.ir, show: () => view.reach, survey: share,
+    // The band is the Milky Way as seen from the Sun: orbiting the cloud from
+    // outside it, the dwarfs are the picture, and the band goes sooner.
+    galaxyGain, band: overSolar ? SOLAR_BAND : 1 - (cloud ? smooth(CLOUD_BAND_FROM_PC, CLOUD_BAND_GONE_PC, fromSun) : smooth(BAND_FROM_PC, BAND_GONE_PC, fromSun)),
+    dotLayers: dotLayers(fromSun),
+    starDim: overSolar ? SOLAR_STAR_DIM : cloud ? STARS_UNDER_CLOUD * smooth(10, 60, fromSun) : 0,
+    // Orbiting the cloud, the camera passes close by Hipparcos stars: a giant
+    // a few parsecs off spread a glow tens of pixels wide, an orange blob
+    // with no name on it. Out there every star is a point like the dwarfs.
+    glowMax: 48 - 42 * smooth(10, 60, fromSun),
+  });
+  placeGalaxy(galaxyGain);
+  placeCloud();
+  markScale(fromSun);
   measureDiscs(basis());
   placeLabels();
   placeExoLabels();
@@ -1309,7 +1403,8 @@ function frame(now) {
   placeMarks();
   readout();
   refreshCard(now);
-  if (autopilot || pullOut || fovEase || flying() || racing()) requestAnimationFrame(frame);
+  // One frame more once the camera stops, so the readout says it has.
+  if (autopilot || pullOut || fovEase || flying() || racing() || orbit?.flight || drifting() || shownSpeed > 0) requestAnimationFrame(frame);
   else looping = false;
 }
 
@@ -1400,6 +1495,17 @@ async function loadFamily() {
 }
 const familyDate = () => formatDay(new Date(`${family.counted}T00:00:00Z`), { year: true });
 
+/** The challenge targets whose SPHEREx frame is kept with the site, by HIP number. */
+const FIELD_OF_HIP = new Map([[87937, 'barnard'], [108870, 'epsindib']]);
+/** Each kept field's frame: its band and date (data/thumbs.json), loaded with the flight. */
+let fieldThumbs = null;
+async function loadFieldThumbs() {
+  try {
+    const res = await fetchData('data/thumbs.json');
+    if (res.ok) fieldThumbs = await res.json();
+  } catch { /* the frame goes without its date */ }
+}
+
 /**
  * What is known of a star, or of a named place; `entry` is a named entry or
  * { index }. With `keep` the body picked before stays picked, its orbit
@@ -1408,6 +1514,8 @@ const familyDate = () => formatDay(new Date(`${family.counted}T00:00:00Z`), { ye
 function openCard(entry, { keep = false } = {}) {
   const i = entry.index ?? -1;
   const s = entry.en ? entry : named.find((x) => x.index === i) ?? entry;
+  // Any card but a small body's gives back the clock a small body's card took.
+  if (!s.body) releaseClock();
   const p = i >= 0 ? posOf(i) : s.pos;
   const fromSun = len(p);
   let title = s.en ? nameOf(s) : `HIP ${stars.hip[i]}`;
@@ -1420,8 +1528,16 @@ function openCard(entry, { keep = false } = {}) {
   // A planet moves with the clock, and the camera with the keys: the rows
   // with a third member are written again as they do (refreshCard).
   const at = () => (i >= 0 ? posOf(i) : s.pos);
+  if (s.dwarf) rows.push(...dwarfRows(s.dwarf));
+  if (s.body) {
+    rows.push(...bodyRows(s.body.k));
+    holdClock(bodies.rows[s.body.k].mjd);
+  }
   if (i !== sunIndex) rows.push([t('fly.cardSun'), distanceText(fromSun), () => distanceText(len(at()))]);
   rows.push([t('fly.cardHere'), distanceText(len(sub(p, cam.eye))), () => distanceText(len(sub(at(), cam.eye)))]);
+  // The cloud's flight brought the camera to the dwarf already.
+  if (s.dwarf || s.body || s.galaxy) $('card-fly').hidden = true;
+  if (s.galaxy && Number.isFinite(galaxies.k[s.galaxy.k])) rows.push([t('fly.cardK'), fmt(galaxies.k[s.galaxy.k], 2)]);
   if (s.key === 'wise0855') {
     showRound({ centre: galCentre(p), note: `${t('fly.galHow')} ${t('fly.wiseAlone')}` });
     const seenTo = shells();
@@ -1486,6 +1602,8 @@ function openCard(entry, { keep = false } = {}) {
   const bodyNote = s.key === 'moon' ? 'fly.moonNoteMap' : surfaceInfo[s.key] ? 'fly.planetNoteMap' : 'fly.planetNote';
   $('card-note').textContent = s.planet ? t(bodyNote) : s.key === 'wise0855'
     ? t('fly.dark')
+    : s.dwarf ? dwarfNote(s.dwarf.k)
+    : s.body ? t('fly.bodyNote')
     : s.key === 'p9' ? t('fly.p9Note')
     : i >= 0 && i !== sunIndex ? `HIP ${stars.hip[i]} · ${t('fly.cardSource')}` : '';
   const live = [];
@@ -1501,13 +1619,17 @@ function openCard(entry, { keep = false } = {}) {
   drawRows();
   // SPHEREx looks from beside the Earth: a star's place on its sky is its
   // direction from the Sun. The Sun itself has none.
-  // A planet moves across the sky: there is no one field of it to open.
-  const sky = fromSun > 0 && s.key !== 'p9' && !s.planet ? radecOf(p) : null;
+  // A planet moves across the sky: there is no one field of it to open. A
+  // small body is opened where SPHEREx saw it, in the band of that visit.
+  const seen = s.body ? bodies.rows[s.body.k] : null;
+  const sky = seen ? { ra: seen.ra, dec: seen.dec } : fromSun > 0 && s.key !== 'p9' && !s.planet ? radecOf(p) : null;
   const frames = $('card-frames');
   frames.hidden = !sky;
   if (sky) {
     const url = new URL('./', location.href);
-    url.hash = encodeHash({ ra: sky.ra, dec: sky.dec, fov: 0.3, band: s.key === 'wise0855' ? 'D6' : 'D2', lang: getLanguage(), name: title });
+    // A T or Y dwarf, like WISE 0855, is brightest at 4–5 µm, in D6.
+    const cold = s.key === 'wise0855' || (s.dwarf && cloud.type[s.dwarf.k] >= 20);
+    url.hash = encodeHash({ ra: sky.ra, dec: sky.dec, fov: 0.3, band: seen ? seen.band : cold ? 'D6' : 'D2', lang: getLanguage(), name: title });
     frames.href = url.href;
   }
   const host = i >= 0 ? exo.find((x) => x.index === i) : null;
@@ -1532,8 +1654,12 @@ function openCard(entry, { keep = false } = {}) {
   if (!keep) {
     if (s.planet) pick({ kind: s.key === 'moon' ? 'moon' : 'planet', key: s.key, index: i });
     else if (i >= 0 && i < stars.firstBody && i !== sunIndex && i !== stars.dark) pick({ kind: 'star', index: i });
+    else if (s.dwarf) pick({ kind: 'dwarf', k: s.dwarf.k });
     else pick(null);
   }
+  const subject = stageSubject(s, i, title, sky);
+  cardHead(subject);
+  showStage(subject);
   card = { s: { ...s, index: i }, live, keep };
   showOrbitButton();
   $('card').hidden = false;
@@ -1564,12 +1690,15 @@ function openCardLater(entry) {
 
 /** Put the card away, keeping what was picked drawn: a flight to it hides the card until it arrives. */
 function hideCard() {
+  releaseClock();
   card = null;
   clearRound();
   facingCentre = false;
   $('card-fly').hidden = false;
   $('card-orbit').hidden = true;
   $('card-exo').hidden = true;
+  cardHead(null);
+  stage?.close();
   $('card').hidden = true;
 }
 
@@ -1591,6 +1720,150 @@ $('card-fly').addEventListener('click', () => {
 $('card-close').addEventListener('click', closeCard);
 $('card-orbit').addEventListener('click', () => framePicked());
 
+/* ---- the arrival stage, and the card's head ------------------------------ */
+
+/*
+ * Once a card opens, the free part of the view shows SPHEREx's frame of the
+ * place and the body as a turning 3-D portrait (fly/stage.js); the card at
+ * the right starts with what kind of thing it is, its name and place on the
+ * sky, and one line on what it is. Each portrait says what it is drawn from.
+ */
+let stage = null;
+/** The planets' maps as images, by key, as the flight loaded them: the portrait draws from the same. */
+const surfaceImages = new Map();
+
+/** A challenge target's kept frame (data/thumbs.json), or null. */
+function keptFrame(field) {
+  const meta = field && fieldThumbs?.[field];
+  return meta ? { src: `img/fields/${field}.png`, band: meta.band, iso: meta.iso, fovArcmin: meta.fovArcmin } : null;
+}
+
+const round50 = (k) => fmt(Math.round(k / 50) * 50, 0);
+
+/**
+ * What the stage and the card's head show for a card: { name, short, ra, dec
+ * (null for none: the Sun, a planet), band, mjd?, kept, portrait, map,
+ * honesty, numbers, badge, tone, blurb }; `sky` is the card's own place on
+ * the sky, or null.
+ */
+function stageSubject(s, i, title, sky) {
+  const base = { name: title, short: title, ra: sky?.ra ?? null, dec: sky?.dec ?? null, band: 'D2', kept: null, map: null };
+  if (s.dwarf) {
+    const type = cloud.type[s.dwarf.k];
+    const teff = teffOf(type);
+    const dwarf = type >= 10;
+    return {
+      ...base, band: type >= 20 ? 'D6' : 'D2',
+      portrait: portraitOf({ kind: dwarf ? 'dwarf' : 'star', kelvin: teff.below ? 420 : teff.kelvin, type, name: title }),
+      honesty: t(dwarf ? 'stage.honestDwarf' : 'stage.honestStar'),
+      numbers: t(teff.below ? 'stage.numDwarfCold' : 'stage.numDwarf', { type: s.dwarf.spt, k: round50(teff.kelvin) }),
+      badge: t('stage.badgeDwarf'), tone: 'known', blurb: t(dwarf ? 'stage.blurbBrown' : 'stage.blurbLateM'),
+    };
+  }
+  if (s.body) {
+    const b = bodies.rows[s.body.k];
+    return {
+      ...base, band: b.band, mjd: b.mjd,
+      portrait: portraitOf({ kind: b.kind === 'comet' ? 'comet' : 'rock', name: title }),
+      honesty: t('stage.honestRock'), numbers: t('stage.numRock', { kind: t(`fly.kind.${b.kind}`), au: fmt(b.sun, 2) }),
+      badge: t('stage.badgeMoves'), tone: 'known', blurb: t('stage.blurbBody'),
+    };
+  }
+  if (s.galaxy) {
+    return {
+      ...base, portrait: portraitOf({ kind: 'galaxy', name: title }), honesty: t('stage.honestModel'),
+      numbers: t('stage.numGalaxy', { mly: fmt(len(s.pos) * LY_PER_PC / 1e6, 0) }),
+      badge: t('stage.badgeGalaxy'), tone: 'known', blurb: t('stage.blurbGalaxy'),
+    };
+  }
+  if (s.key === 'wise0855') {
+    return {
+      ...base, band: 'D6', kept: keptFrame('wise0855'),
+      portrait: portraitOf({ kind: 'dwarf', kelvin: 285, type: 34, name: title }),
+      honesty: t('stage.honestDwarf'), numbers: t('stage.numWise'),
+      badge: t('stage.badgeTarget'), tone: 'target', blurb: t('stage.blurbWise'),
+    };
+  }
+  if (s.planet) {
+    // Beside the planet, the flight draws it itself, larger and lit from the
+    // Sun's real side: a portrait would only stand in front of it.
+    const discPx = (stars.rad[i] * R_SUN_PC / Math.max(len(sub(posOf(i), cam.eye)), 1e-12)) * (canvas.clientHeight / 2) / Math.tan((FOV * Math.PI) / 360);
+    return {
+      ...base, ra: null, dec: null, map: surfaceImages.get(s.key) ?? null,
+      portrait: discPx > PLANET_SEEN_PX ? null : portraitOf({ kind: 'planet', ink: [stars.col[i * 3], stars.col[i * 3 + 1], stars.col[i * 3 + 2]], air: AIR_RIM[s.key], name: title }),
+      honesty: t(surfaceInfo[s.key] ? 'stage.honestMap' : 'stage.honestPlain'), numbers: surfaceInfo[s.key]?.credit ?? '',
+      badge: t('stage.badgePlanet'), tone: 'known', blurb: '',
+    };
+  }
+  if (i === sunIndex) {
+    return {
+      ...base, ra: null, dec: null, portrait: portraitOf({ kind: 'star', kelvin: T_SUN, name: title }),
+      honesty: t('stage.honestStar'), numbers: t('stage.numStar', { k: round50(T_SUN) }),
+      badge: t('stage.badgeSun'), tone: 'known', blurb: '',
+    };
+  }
+  if (i >= 0 && i < stars.firstBody) {
+    const kelvin = temperatureOf(stars.bv[i]);
+    const target = DESTINATIONS.includes(s.key);
+    return {
+      ...base, kept: keptFrame(FIELD_OF_HIP.get(stars.hip[i])),
+      portrait: portraitOf({ kind: 'star', kelvin, name: title }),
+      honesty: t('stage.honestStar'), numbers: t('stage.numStar', { k: round50(kelvin) }),
+      badge: t(target ? 'stage.badgeTarget' : 'stage.badgeStar'), tone: target ? 'target' : 'known', blurb: '',
+    };
+  }
+  return null;
+}
+
+/** A planet already this many pixels across its radius on screen is not given a portrait as well. */
+const PLANET_SEEN_PX = 40;
+/** The air's rim on a planet's portrait, where it has one worth drawing. */
+const AIR_RIM = { earth: [0.35, 0.6, 1], venus: [0.9, 0.8, 0.55], mars: [0.75, 0.5, 0.35] };
+
+/** The card's head: its kind as a badge, its place in RA and Dec, a line on what it is. */
+function cardHead(subject) {
+  const badge = $('card-badge');
+  badge.hidden = !subject?.badge;
+  if (subject?.badge) {
+    badge.textContent = subject.badge;
+    badge.dataset.tone = subject.tone;
+  }
+  const coords = $('card-coords');
+  coords.hidden = subject?.ra == null;
+  if (subject?.ra != null) coords.textContent = `${formatRA(subject.ra)}  ${formatDec(subject.dec)}`;
+  const blurb = $('card-blurb');
+  blurb.hidden = !subject?.blurb;
+  if (subject?.blurb) blurb.textContent = subject.blurb;
+}
+
+/** The subject of the card shown, kept so the stage can come back when the view widens again. */
+let stageShown = null;
+
+/** The stage for a card, once it has its size; none for what has neither a frame nor a portrait. */
+function showStage(subject) {
+  stageShown = subject;
+  // On a phone the card covers the view: there is no free part for the stage.
+  const room = canvas.clientWidth > STAGE_MIN_PX;
+  if (!stage || !subject || !room || (!subject.portrait && subject.ra == null)) {
+    stage?.close();
+    return;
+  }
+  stage.open(subject);
+  requestAnimationFrame(() => stage.place());
+}
+
+/** The narrowest view that has room for the stage beside the card. */
+const STAGE_MIN_PX = 640;
+
+/** After a resize: the stage laid out again, put away where there is no room, or back where there is. */
+function fitStage() {
+  if (!stage) return;
+  const room = canvas.clientWidth > STAGE_MIN_PX;
+  if (!room && stage.isOpen()) stage.close();
+  else if (room && card && stageShown && !stage.isOpen()) showStage(stageShown);
+  else stage.place();
+}
+
 /* ---- input ------------------------------------------------------------- */
 
 const pointers = new Map();
@@ -1611,12 +1884,28 @@ canvas.addEventListener('pointerdown', (e) => {
 let hintRetold = false;
 canvas.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId);
-  if (!p) return;
+  if (!p) {
+    askHover(e.offsetX, e.offsetY);
+    return;
+  }
   const dx = e.clientX - p.x;
   const dy = e.clientY - p.y;
   p.x = e.clientX;
   p.y = e.clientY;
   p.moved += Math.hypot(dx, dy);
+  showTip(null);
+  if (orbit) {
+    // Two fingers pinch: apart comes closer, together goes back, as the wheel does.
+    if (pointers.size === 2) {
+      pinchOrbit();
+      wake();
+      return;
+    }
+    // A press that has not moved yet may still be a choice of dwarf.
+    if (p.moved >= 5) dragOrbit(dx, dy);
+    wake();
+    return;
+  }
   // Drag the sky: it follows the hand, as on the front page.
   const perPx = (FOV * Math.PI / 180) / canvas.clientHeight;
   cam.F = rotate(cam.F, cam.U, dx * perPx);
@@ -1629,18 +1918,42 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   const p = pointers.get(e.pointerId);
   pointers.delete(e.pointerId);
-  // A press that did not drag is a choice of star.
+  pinchWas = 0;
+  // A press that did not drag is a choice of dot (a body, a dwarf or a galaxy, as the scale has it), or else of star.
   if (p && p.moved < 5 && stars && proj) {
+    const hit = pickDot(p.ox, p.oy);
+    // The dwarf the camera is beside is its sphere, not a choice of where to go.
+    if (hit?.kind === 'dwarf' && hit.k === nearDwarf && dwarfSphere()) return;
+    if (hit) {
+      showTip(null);
+      goToDot(hit);
+      return;
+    }
     const got = pickAt(p.ox, p.oy);
     if (got) openPick(got);
     else closeCard();
   }
 });
-canvas.addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
+canvas.addEventListener('pointercancel', (e) => {
+  pointers.delete(e.pointerId);
+  pinchWas = 0;
+});
+canvas.addEventListener('pointerleave', () => {
+  hoverAt = null;
+  canvas.style.cursor = '';
+  showTip(null);
+});
 
 // The wheel zooms, as everywhere on the site; speed is Shift, + and − on the keys, or ▲ held.
+// In the orbit it brings the camera closer or takes it back instead.
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (orbit) {
+    // Lines and pages are turned into pixels, roughly as a browser scrolls them.
+    dollyOrbit(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 600 : 1));
+    wake();
+    return;
+  }
   FOV = Math.max(FOV_RANGE[0], Math.min(FOV_RANGE[1], FOV * Math.exp(e.deltaY / 600)));
   wake();
 }, { passive: false });
@@ -1672,7 +1985,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Equal' || e.code === 'NumpadAdd') setFactor(factor * 2);
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') setFactor(factor / 2);
   if (e.code.startsWith('Arrow')) e.preventDefault();
-  if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(e.code) || e.code.startsWith('Arrow')) autopilot = null;
+  if (['KeyW', 'KeyS', 'KeyA', 'KeyD'].includes(e.code) || e.code.startsWith('Arrow')) {
+    autopilot = null;
+    leaveOrbit();
+  }
   wake();
 });
 addEventListener('keyup', (e) => {
@@ -1696,6 +2012,7 @@ for (const [id, k] of [['go-forward', 'forward'], ['go-back', 'back']]) {
       hold.since = performance.now();
       hold.base = factor;
       autopilot = null;
+      leaveOrbit();
       wake();
     } else if (!hold.forward && !hold.back) {
       setFactor(hold.base ?? factor);
@@ -1891,7 +2208,7 @@ addEventListener('message', (e) => {
 let pendingLook = null;
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.data?.type !== 'muninn:look') return;
-  const { ra, dec, key, fov, mark } = e.data;
+  const { ra, dec, key, fov, mark, scale } = e.data;
   // The front page's field, so the sky stays as it was on screen.
   if (Number.isFinite(fov)) {
     FOV = Math.max(FOV_RANGE[0], Math.min(FOV_RANGE[1], fov));
@@ -1909,11 +2226,13 @@ addEventListener('message', (e) => {
     heldFromSky = key;
     setTimeout(() => { if (heldFromSky === key) { keys.delete(key); heldFromSky = null; } }, 1500);
   }
+  const asked = SCALES.includes(scale) && scale !== 'sky' ? scale : null;
   if (!stars) {
-    pendingLook = { ra, dec, mark };
+    pendingLook = { ra, dec, mark, scale: asked };
     return;
   }
-  if (mark) showMark(ra, dec, mark);
+  if (asked) goScale(asked);
+  else if (mark) showMark(ra, dec, mark);
   else lookFromEarth(ra, dec);
 });
 
@@ -1923,6 +2242,8 @@ addEventListener('message', (e) => {
  * facing the sky, and with `pullOut: false` it stays where it starts.
  */
 function lookFromEarth(ra, dec, { turn = true, pullOut: leave = true } = {}) {
+  // Back on the Earth's sky the orbit is over: left set, it would carry the camera back out to the cloud.
+  leaveOrbit();
   autopilot = null;
   closeCard();
   cam.F = direction(ra, dec);
@@ -2014,16 +2335,20 @@ function sameView(was, ...more) {
 }
 
 const ORIGIN = [0, 0, 0];
+/** The planets' orbits' colour. */
+const ORBIT_INK = [0.45, 0.78, 1];
 let solarPaths = null;
 /** The moments shown the planets' orbits and the Moon's were traced for, and a count of tracings. */
 let solarPathsAt = 0;
 let moonPathAt = 0;
 let pathsTraced = 0;
-/** The orbits' segment ends, from the Sun, and the Moon's, from the Earth. */
+/** The orbits' segment ends, from the Sun (the Earth's apart, drawn brighter), and the Moon's, from the Earth. */
 let solarEnds = null;
+let earthEnds = null;
 let moonEnds = null;
 /** The same from the eye, rewritten only when the eye or the planets have moved. */
 let solarFromEye = null;
+let earthFromEye = null;
 let moonFromEye = null;
 let solarDrawnFor = null;
 
@@ -2039,7 +2364,9 @@ function tracePaths() {
     solarPaths = solarOrbits(new Date(at));
     solarPathsAt = at;
     moonPathAt = at;
-    solarEnds = segmentEnds(Object.entries(solarPaths).filter(([key]) => key !== 'moon').map(([, pts]) => pts));
+    solarEnds = segmentEnds(Object.entries(solarPaths).filter(([key]) => key !== 'moon' && key !== 'earth').map(([, pts]) => pts));
+    earthEnds = segmentEnds([solarPaths.earth]);
+    earthFromEye = new Float32Array(earthEnds.length);
     moonEnds = segmentEnds([solarPaths.moon]);
     solarFromEye = new Float32Array(solarEnds.length);
     moonFromEye = new Float32Array(moonEnds.length);
@@ -2055,9 +2382,11 @@ function tracePaths() {
 /** The planets' orbits within a few hundred AU of the Sun, the Moon's near the Earth: relative to the eye. */
 function drawSolarOrbits() {
   const fromSun = len(cam.eye);
-  if (fromSun > 400 * AU) {
-    space.setLiveLines(null, null, 'solar');
-    space.setLiveLines(null, null, 'moon');
+  // Thin and dim, in the accent's blue, and fading out with the small bodies;
+  // the Earth's brighter, as the one to measure the rest by.
+  const fade = 1 - smooth(SOLAR_FULL_AU, SOLAR_GONE_AU, fromSun / AU);
+  if (fade < 0.01) {
+    for (const name of ['solar', 'earth-orbit', 'moon']) space.setLiveLines(null, null, name);
     solarDrawnFor = null;
     return;
   }
@@ -2065,7 +2394,8 @@ function drawSolarOrbits() {
   const next = sameView(solarDrawnFor, pathsTraced);
   if (!next) return;
   solarDrawnFor = next;
-  space.setLiveLines(fromEye(solarEnds, ORIGIN, solarFromEye), [0.75, 0.82, 1, 0.28], 'solar');
+  space.setLiveLines(fromEye(solarEnds, ORIGIN, solarFromEye), [...ORBIT_INK, 0.38 * fade], 'solar');
+  space.setLiveLines(fromEye(earthEnds, ORIGIN, earthFromEye), [...ORBIT_INK, 0.85 * fade], 'earth-orbit');
   const earth = named.find((x) => x.key === 'earth');
   const earthPos = earth ? posOf(earth.index) : null;
   if (earthPos && len(sub(cam.eye, earthPos)) < 0.05 * AU) {
@@ -2680,6 +3010,16 @@ function openSystemCard(sys, { keep = false } = {}) {
   const ev = $('card-exo');
   ev.hidden = false;
   ev.href = systemUrl([sys.ra, sys.dec, sys.planets.length, sys.host], sys.host, getLanguage());
+  const field = sys.index >= 0 ? FIELD_OF_HIP.get(stars.hip[sys.index]) : null;
+  const subject = {
+    name: hostName(sys), short: hostName(sys), ra: sys.ra, dec: sys.dec, band: 'D2', kept: keptFrame(field),
+    portrait: portraitOf({ kind: 'star', kelvin: sys.teff ?? 5000, name: sys.host }),
+    honesty: t('stage.honestStar'),
+    numbers: sys.teff ? t('stage.numStar', { k: fmt(Math.round(sys.teff / 50) * 50, 0) }) : '',
+    badge: t('stage.badgeHost'), tone: 'known', blurb: t('stage.blurbHost', { n: sys.planets.length }),
+  };
+  cardHead(subject);
+  showStage(subject);
   card = { s: { key: `sys:${sys.host}`, sys, index: sys.index }, keep };
   showOrbitButton();
   $('card').hidden = false;
@@ -2862,6 +3202,11 @@ function pick(next) {
     next.ends = null;
     next.centre = null;
     next.point = () => next.at;
+  } else if (next.kind === 'dwarf') {
+    next.ink = DRIFT_INK;
+    next.base = () => ORIGIN;
+    next.centre = null;
+    next.ends = dwarfPath(next.k);
   } else if (next.kind === 'star') {
     next.ends = null;
     next.ink = DRIFT_INK;
@@ -2977,7 +3322,7 @@ function drawPicked() {
     setText(els.name, p.name);
     setPlace(els.name, here, 20);
   }
-  const ends = p?.kind === 'star' && p.ends ? [[els.from, -DRIFT_YEARS, 0], [els.to, DRIFT_YEARS, 3]] : [[els.from], [els.to]];
+  const ends = (p?.kind === 'star' || p?.kind === 'dwarf') && p.ends ? [[els.from, -DRIFT_YEARS, 0], [els.to, DRIFT_YEARS, p.ends.length - 3]] : [[els.from], [els.to]];
   for (const [el, years, o] of ends) {
     const at = years ? screenOf([p.ends[o], p.ends[o + 1], p.ends[o + 2]], b, proj) : null;
     setHidden(el, !at);
@@ -3338,8 +3683,7 @@ function neighboursOf(list, of) {
 /* The Milky Way's centre: Sgr A*, and the Galaxy's north pole (IAU 1958). */
 const GC_DIR = direction(266.405, -28.936);
 const GAL_POLE = direction(192.8595, 27.1283);
-/** The Sun's distance from the centre, pc, and a flat rotation curve's speed, km/s. */
-const R0_PC = 8200;
+/** A flat rotation curve's speed, km/s (the Sun's distance from the centre is galaxy.js's R0_PC). */
 const V_CIRC = 230;
 const S_PER_MYR = 3.15576e13;
 
@@ -3384,17 +3728,237 @@ function faceGalacticCentre() {
   wake();
 }
 
+/* ---- the Milky Way, and the scales ---------------------------------------- */
+
+/*
+ * Out past the catalogue's stars the flight shows where the Sun is in the
+ * Galaxy: the model of galaxy.js fades in from a few hundred parsecs, and the
+ * band behind (the Milky Way as seen from the Sun) fades out, since from
+ * outside the disc there is no such band to see. Two names and two rings say
+ * where the Sun and the centre are, and how far a thousand light years is.
+ */
+const GALAXY_FROM_PC = 500;
+const GALAXY_FULL_PC = 3000;
+const BAND_FROM_PC = 400;
+const BAND_GONE_PC = 2000;
+/** Orbiting the Sun closer than this, parsecs (2,000 au), the backdrop is quieted for the planets. */
+const SOLAR_CLEAR_PC = 0.01;
+const SOLAR_BAND = 0.25;
+const SOLAR_STAR_DIM = 0.6;
+const CLOUD_BAND_FROM_PC = 5;
+const CLOUD_BAND_GONE_PC = 30;
+/** Out past this, parsecs, the Sun is named and the rings round it (cloud.js's RINGS_LY) are drawn. */
+const RINGS_FROM_PC = 2;
+const RINGS_FULL_PC = 10;
+const RING_STEPS = 128;
+const RING_INK = [0.75, 0.82, 1, 0.3];
+/*
+ * Where each ring is named: the point of the ring lowest and furthest right
+ * on the screen, on its outer side, clear of the cloud in the middle. Found
+ * among RING_SAMPLES points, kept until another is clearly better (by
+ * RING_SWITCH_PX), and eased towards along the ring rather than jumped to,
+ * so a name glides as the view turns instead of hopping.
+ */
+const RING_SAMPLES = 48;
+const RING_SWITCH_PX = 30;
+const RING_EASE = 0.18;
+const ringAngles = RINGS_LY.map(() => null);
+const ringChoice = RINGS_LY.map(() => -1);
+const ringScores = new Float64Array(RING_SAMPLES);
+const ringProbe = {};
+const ringPoint = (r, a) => [0, 1, 2].map((j) => r * (Math.cos(a) * galFrame.out[j] + Math.sin(a) * galFrame.along[j]));
+
+/** The place to name ring k, of radius r parsecs, this frame. */
+function ringSpot(k, r, b) {
+  const letters = $(`gal-ring-${k}`).textContent.length;
+  for (let s = 0; s < RING_SAMPLES; s++) {
+    const at = screenOf(ringPoint(r, (s / RING_SAMPLES) * 2 * Math.PI), b, proj);
+    // Not where the name would run under the dock, the card or off the edge.
+    ringScores[s] = at && !offLimits(labelBox(at, letters, ringProbe)) ? at.x + at.y : -Infinity;
+  }
+  ringChoice[k] = pickRingSample(ringScores, ringChoice[k], RING_SWITCH_PX);
+  if (ringChoice[k] < 0) return null;
+  const target = (ringChoice[k] / RING_SAMPLES) * 2 * Math.PI;
+  const was = ringAngles[k];
+  ringAngles[k] = was == null ? target : was + angleBetween(was, target) * RING_EASE;
+  return ringPoint(r, ringAngles[k]);
+}
+
+const smooth = (a, b, x) => {
+  const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+let galFrame = null;
+/** Build the model once the renderer is up. */
+function buildGalaxy() {
+  galFrame = galacticFrame(GC_DIR, GAL_POLE);
+  space.setGalaxy(milkyWay(galFrame));
+}
+
+/**
+ * The rings, relative to the eye (the renderer's live lines are), written
+ * into one array kept for them; worked out again only when the eye moves.
+ */
+const ringsFromEye = new Float32Array(RINGS_LY.length * RING_STEPS * 6);
+let ringsDrawnFor = null;
+function galaxyRings(eye) {
+  const out = ringsFromEye;
+  let k = 0;
+  for (const ly of RINGS_LY) {
+    const r = ly / LY_PER_PC;
+    for (let s = 0; s < RING_STEPS; s++) {
+      for (const step of [s, s + 1]) {
+        const a = (step / RING_STEPS) * Math.PI * 2;
+        for (let j = 0; j < 3; j++) {
+          out[k++] = r * (Math.cos(a) * galFrame.out[j] + Math.sin(a) * galFrame.along[j]) - eye[j];
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The Sun's name and the rings once the camera is out among the stars; the
+ * centre's name and the model's note once the model is on screen.
+ */
+function placeGalaxy(gain) {
+  const box = $('gal-labels');
+  const range = len(cam.eye);
+  // From out in the model, the stars' and planets' names would all sit on the
+  // Sun; from out among the dwarfs, the named stars' would, and the cloud's
+  // own marks say which are the targets.
+  const far = gain > 0.3;
+  for (const id of ['labels', 'marks', 'sys-labels', 'scale-labels', 'pick-labels']) {
+    // Beside a dwarf the stars' names would crowd round its disc: the Sun is named by its own tag.
+    // While the stage is up, its frame and portrait are what is read: the map's names step aside.
+    const off = far || Boolean(stage?.isOpen()) || (id === 'labels' && (range > CLOUD_MARKS_PC[0] || Boolean(dwarfSphere())));
+    if ($(id).hasAttribute('data-far') !== off) $(id).toggleAttribute('data-far', off);
+  }
+  const rings = galFrame ? smooth(RINGS_FROM_PC, RINGS_FULL_PC, range) : 0;
+  setHidden(box, rings < 0.05);
+  setHidden($('gal-note'), gain < 0.05);
+  if (rings < 0.05) {
+    space.setLiveLines(null, null, 'galaxy');
+    ringsDrawnFor = null;
+    return;
+  }
+  const next = sameView(ringsDrawnFor, rings);
+  if (next) {
+    ringsDrawnFor = next;
+    space.setLiveLines(galaxyRings(cam.eye), RING_INK.map((c, j) => (j === 3 ? c * rings : c)), 'galaxy');
+  }
+  box.style.opacity = String(rings);
+  const b = basis();
+  // A ring is named only at the ranges where it reads as a ring: not a speck
+  // round the Sun, not wider than the view; and not beside a dwarf, whose
+  // disc its name would sit on.
+  const beside = Boolean(dwarfSphere());
+  const spots = [
+    ['gal-sun', [0, 0, 0], 1],
+    ...(gain > 0.05 ? [['gal-centre', galFrame.centre, 1]] : []),
+    ...RINGS_LY.map((ly, k) => {
+      const r = ly / LY_PER_PC;
+      const alpha = beside ? 0 : ringLabelAlpha(range, r);
+      return [`gal-ring-${k}`, alpha > 0.01 ? ringSpot(k, r, b) : null, alpha];
+    }),
+  ];
+  setHidden($('gal-centre'), gain <= 0.05);
+  // From out among the galaxies, the Sun is the whole Milky Way.
+  setText($('gal-sun').firstElementChild, t(range > GALAXIES_PICKED_PC ? 'fly.youHereFar' : 'fly.youHere'));
+  for (const [id, p, alpha] of spots) {
+    const at = alpha > 0.01 && p ? screenOf(p, b, proj) : null;
+    const el = $(id);
+    setHidden(el, !at);
+    if (!at) continue;
+    setPlace(el, at);
+    const opacity = alpha.toFixed(2);
+    if (el.style.opacity !== opacity) el.style.opacity = opacity;
+  }
+}
+
+/**
+ * The four scales, as chips on the dock: the sky from the Earth, the Solar
+ * System from above the planets' plane, the Sun's neighbourhood from above
+ * the Galaxy's, and the Milky Way from outside. The chip for where the camera
+ * is now is shown pressed.
+ */
+const SCALES = ['sky', 'solar', 'near', 'galaxy'];
+/** Out to here the neighbourhood's stars and dwarfs are what is seen: past it, the Milky Way. */
+const NEAR_TO_PC = 1500;
+const scaleOf = (pc) => (pc < SOLAR_GONE_AU * AU ? 'solar' : pc < NEAR_TO_PC ? 'near' : 'galaxy');
+
+function buildScales() {
+  const box = $('scales');
+  box.replaceChildren(...SCALES.map((key) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fly-mode';
+    b.textContent = t(`fly.scale.${key}`);
+    b.addEventListener('click', () => { closePops(); goScale(key); });
+    b.dataset.scale = key;
+    b.setAttribute('aria-pressed', 'false');
+    return b;
+  }));
+  shownScale = null;
+}
+
+let shownScale = null;
+function markScale(fromSun) {
+  // Beside the Earth, at its own sky's distance, the sky chip is the one.
+  const earth = named.find((x) => x.key === 'earth');
+  const nearEarth = earth && len(sub(cam.eye, posOf(earth.index))) < 1e-6;
+  const now = nearEarth ? 'sky' : scaleOf(fromSun);
+  if (now === shownScale) return;
+  shownScale = now;
+  for (const b of $('scales').children) b.setAttribute('aria-pressed', String(b.dataset.scale === now));
+}
+
+/** The ecliptic's north pole, in ICRS. */
+const ECLIPTIC_POLE = [0, -Math.sin(ECL), Math.cos(ECL)];
+/** The ecliptic as an orbit's frame: its pole, and the vernal equinox's direction in its plane. */
+const ECL_FRAME = { out: [1, 0, 0], pole: ECLIPTIC_POLE };
+
+function goScale(key) {
+  if (key === 'sky') {
+    const earth = named.find((x) => x.key === 'earth');
+    if (earth) flyTo(earth);
+    return;
+  }
+  if (key === 'solar') {
+    // Round the Sun 15 au out, 53° above the planets' plane, from the side of
+    // the vernal equinox: the orbits read as slightly oval rings.
+    flyOrbit({ focus: [0, 0, 0], ...SOLAR_VIEW, frame: ECL_FRAME });
+    tellOrbit();
+    return;
+  }
+  if (key === 'near') {
+    // Round the Sun, a hundred parsecs out and a little above the Galaxy's
+    // plane: the dwarfs' cloud, turning.
+    flyOrbit({ focus: [0, 0, 0], ...NEAR_VIEW }, { ms: 2600 });
+    tellOrbit();
+    return;
+  }
+  // From outside, above the disc and back from the Sun's side, going round a
+  // point between the Sun and the centre: the centre ahead, the Sun near.
+  flyOrbit({ focus: GC_DIR.map((c) => c * R0_PC * 0.55), ...GALAXY_VIEW });
+}
+
 /* The orbit picked before the one picked from a list, drawn faint until the next pick. */
 let wasPick = null;
 let wasDrawnFor = null;
 let wasShown = false;
 const WAS_INK = [1, 0.74, 0.3, 0.45];
 
+/** A pick whose line is a drift or that has none, not an orbit round something: a star, a dwarf, a direction. */
+const noOrbit = (p) => p.kind === 'star' || p.kind === 'dwarf' || p.kind === 'dir';
+
 const samePick = (a, b) => Boolean(a && b) && a.kind === b.kind && a.key === b.key && a.pl === b.pl && a.sb === b.sb;
 
 /** Open a body's card from a list, which picks it; keep the orbit picked before, faint; and frame the new one. */
 function selectAnd(open) {
-  const before = picked?.ends && picked.kind !== 'star' && picked.kind !== 'dir' ? picked : null;
+  const before = picked?.ends && !noOrbit(picked) ? picked : null;
   open();
   if (before && !samePick(before, picked)) {
     wasPick = before;
@@ -3405,7 +3969,7 @@ function selectAnd(open) {
 
 /** Whether the picked thing has an orbit to frame: the card's "whole orbit" is shown for it. */
 function showOrbitButton() {
-  $('card-orbit').hidden = !(picked && picked.kind !== 'star' && picked.kind !== 'dir' && pickedEnds(picked));
+  $('card-orbit').hidden = !(picked && !noOrbit(picked) && pickedEnds(picked));
 }
 
 /** How far above an orbit's plane, seen from its middle, the camera comes to see it whole. */
@@ -3520,7 +4084,7 @@ let kinCentre = -2;
 let earthIndex = -2;
 function quietLabels() {
   const p = picked;
-  const quiet = Boolean(p?.ends) && p.kind !== 'star' && p.kind !== 'dir';
+  const quiet = Boolean(p?.ends) && !noOrbit(p);
   if (earthIndex === -2) earthIndex = named.find((x) => x.key === 'earth')?.index ?? -3;
   kinBody = quiet && (p.kind === 'planet' || p.kind === 'moon') ? p.index : -2;
   kinCentre = !quiet ? -2
@@ -3532,6 +4096,757 @@ function quietLabels() {
     $('labels').toggleAttribute('data-quiet', quiet);
   }
   return quiet;
+}
+
+/* ---- the dwarfs' cloud, and the orbit round it ---------------------------- */
+
+/*
+ * The Sun's neighbourhood as the ultracool dwarfs show it: a few thousand
+ * from the UltracoolSheet, each at its distance and coloured by its class
+ * (cloud.js). Here the camera goes round a point instead of looking about
+ * from where it stands: a drag turns the cloud, the wheel comes closer or
+ * goes back, and left alone it turns slowly by itself, so that near dots
+ * slide past far ones and the depth is seen. The keys and the destinations
+ * leave the orbit for the free flight the rest of the page has.
+ *
+ * The Solar System keeps the free flight: its planets move with the clock
+ * and the camera rides beside them, which an orbit round a fixed point
+ * would undo.
+ */
+let cloud = null;
+/** Nearer than this, parsecs, a dwarf's dot is left out: the one the camera is beside is its sphere. */
+const DWARF_CLEAR_PC = 1e-3;
+/** A dwarf whose distance is estimated is drawn at this share of a measured one's brightness. */
+const ESTIMATED_GAIN = 0.6;
+/**
+ * Out among the dwarfs the Hipparcos stars, sixty thousand white points, would
+ * drown them: from ten parsecs out to sixty they are quieted by this much.
+ */
+const STARS_UNDER_CLOUD = 0.92;
+
+/** The dwarfs and their names, loaded after the stars; the flight goes on without them if they fail. */
+async function loadDwarfs() {
+  try {
+    const [bin, info] = await Promise.all([
+      fetchData('data/fly/dwarfs.bin').then((r) => r.arrayBuffer()),
+      fetchData('data/fly/dwarfs.json').then((r) => r.json()),
+    ]);
+    const d = readDwarfs(bin);
+    if (d.count !== info.count) return;
+    const col = new Float32Array(d.count * 4);
+    for (let k = 0; k < d.count; k++) {
+      col.set(typeColour(d.type[k]), k * 4);
+      col[k * 4 + 3] = d.basis[k] === 0 ? 1 : ESTIMATED_GAIN;
+    }
+    space.setDots('dwarfs', { pos: d.pos, col });
+    cloud = { ...d, rows: info.rows, version: info.version };
+    sayCounts();
+  } catch { /* the neighbourhood is drawn without its dwarfs */ }
+}
+
+const dwarfAt = (k) => [cloud.pos[k * 3], cloud.pos[k * 3 + 1], cloud.pos[k * 3 + 2]];
+/** Whether the dwarfs are on screen strongly enough to be read, pointed at and pressed. */
+const cloudShown = () => Boolean(cloud && proj && galFrame) && dwarfLayerGain(len(cam.eye)) > 0.3;
+
+/** Where the cloud is first seen from: a hundred parsecs from the Sun, half a radian above the plane. */
+const NEAR_VIEW = { dist: 100, pitch: 0.5 };
+/** The Milky Way from outside: 32 kpc out, high above the disc, from the Sun's side. */
+const GALAXY_VIEW = { dist: 32000, pitch: 1.22, yaw: 0 };
+/** Radians a pixel of drag turns the orbit. */
+const ORBIT_PER_PX = 0.005;
+/** The wheel multiplies the distance by e to this times its delta, in pixels. */
+const ORBIT_WHEEL = 0.0016;
+/** The slow turn on its own, radians a second, while the camera is this far out, parsecs. */
+const ORBIT_DRIFT = 0.012;
+const DRIFT_PC = [20, 150000];
+/** How near the camera may come to what it goes round, and how far it may go, parsecs. */
+const ORBIT_NEAREST = 0.4;
+const ORBIT_NEAREST_SUN = 1.5 * AU;
+/** Out past the farthest galaxies drawn, a gigaparsec. */
+const ORBIT_FARTHEST = 1e9;
+/** How fast an orbit's flight turns to its end direction, per second. */
+const ORBIT_TURN = 2.6;
+
+/** The camera's orbit: { focus, yaw, pitch, dist, flight }, or null while it flies free. */
+let orbit = null;
+
+/**
+ * Fly the orbit to `to` { focus, dist, yaw?, pitch?, dwarf? }, entering it
+ * from where the camera stands; `then` on arrival. `ms` is the flight's
+ * length for a step of one power of ten in distance, and each further one
+ * adds a little: down to a dwarf's own radii is ten of them.
+ */
+function flyOrbit(to, { ms = 3400, then = null } = {}) {
+  hideCard();
+  autopilot = null;
+  pullOut = null;
+  carried = null;
+  setTrip(null);
+  // A dwarf's path is put away once the camera leaves it for somewhere else.
+  if (picked?.kind === 'dwarf' && picked.k !== to.dwarf) pick(null);
+  // The orbit goes round the pole of the frame asked for, the Galaxy's unless
+  // said: entered from where the camera stands, or turned to a new frame.
+  const frame = to.frame ?? galFrame;
+  if (!orbit || orbit.frame !== frame) {
+    orbit = { ...orbitOfView(frame, cam.eye, cam.F, orbit?.dist ?? Math.max(len(sub(to.focus, cam.eye)), 1e-9)), frame };
+  }
+  orbit.dwarf = to.dwarf ?? -1;
+  orbit.nearest = to.nearest ?? null;
+  const decades = Math.abs(Math.log10(to.dist / orbit.dist));
+  orbit.flight = {
+    from: { focus: orbit.focus, dist: orbit.dist },
+    to: { yaw: orbit.yaw, pitch: orbit.pitch, ...to },
+    t0: performance.now(), ms: reduceMotion ? 1 : ms + 300 * Math.max(0, decades - 1), then,
+  };
+  $('hint').dataset.gone = 'true';
+  wake();
+}
+
+/** Back to the free flight, the camera where the orbit left it. */
+function leaveOrbit() {
+  if (!orbit) return;
+  orbit = null;
+  showTip(null);
+  $('hint').textContent = t(hintKey());
+}
+
+/** Whether the orbit turns on its own now: far enough out, at rest, and only for those who want motion. */
+const drifting = () => Boolean(orbit) && !orbit.flight && !reduceMotion && !pointers.size
+  && orbit.dist >= DRIFT_PC[0] && orbit.dist <= DRIFT_PC[1];
+
+/** One frame of the orbit: its flight or its slow turn, and the camera put where the orbit says. */
+function stepOrbit(dt) {
+  const f = orbit.flight;
+  if (f) {
+    const x = Math.min(1, (performance.now() - f.t0) / f.ms);
+    Object.assign(orbit, flightAt(f.from, f.to, x));
+    // The end direction is approached as the flight goes, the short way round.
+    const k = x >= 1 ? 1 : 1 - Math.exp(-ORBIT_TURN * dt);
+    orbit.yaw += angleBetween(orbit.yaw, f.to.yaw) * k;
+    orbit.pitch += (f.to.pitch - orbit.pitch) * k;
+    if (x >= 1) {
+      orbit.flight = null;
+      f.then?.();
+    }
+  } else if (drifting()) {
+    orbit.yaw += ORBIT_DRIFT * dt;
+  }
+  const pose = orbitPose(orbit.frame, orbit);
+  cam.eye = pose.eye;
+  cam.F = pose.F;
+  // The screen's up comes round to the frame's north over a moment, not at once.
+  const U = add(cam.U, sub(pose.U, cam.U), Math.min(1, dt / 0.3));
+  cam.U = len(U) > 1e-6 ? norm(U) : pose.U;
+  orthonormal();
+  // Gone back far from the dwarf it came to, its card is put away.
+  if (card?.s.stop && orbit.dist > 8 * card.s.stop) closeCard();
+  writeHash();
+}
+
+/** A drag in the orbit: across turns it round the Galaxy's pole, up and down tilts it. */
+function dragOrbit(dx, dy) {
+  orbit.flight = null;
+  orbit.yaw -= dx * ORBIT_PER_PX;
+  orbit.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, orbit.pitch + dy * ORBIT_PER_PX));
+}
+
+/** The fingers' spread at the last move of a pinch, CSS pixels; 0 between pinches. */
+let pinchWas = 0;
+function pinchOrbit() {
+  const [a, b] = [...pointers.values()];
+  const spread = Math.hypot(a.x - b.x, a.y - b.y);
+  if (pinchWas > 0 && spread > 0) dollyOrbit(Math.log(pinchWas / spread) / ORBIT_WHEEL);
+  pinchWas = spread;
+}
+
+/**
+ * The wheel in the orbit: closer or farther, at once. Beside a dwarf it comes
+ * no nearer than its surface allows, and backing a few stops' worth away
+ * from it goes back out to the cloud, ten powers of ten in one flight.
+ */
+function dollyOrbit(deltaPx) {
+  // The rest of a wheel's turn that sent the camera back out is not a new step.
+  if (orbit.flight?.leaving) return;
+  orbit.flight = null;
+  const nearest = orbit.nearest ?? (orbit.dwarf >= 0 ? 1.5 * DWARF_RPC : len(orbit.focus) < 1e-9 ? ORBIT_NEAREST_SUN : ORBIT_NEAREST);
+  orbit.dist = Math.max(nearest, Math.min(ORBIT_FARTHEST, orbit.dist * Math.exp(ORBIT_WHEEL * deltaPx)));
+  if (orbit.dwarf >= 0 && orbit.dist > DWARF_BACK * DWARF_STOP) backToCloud();
+  else reframeOrbit();
+}
+
+/**
+ * Round the Sun, the orbit turns about the ecliptic's pole while the planets
+ * are what is seen, and about the Galaxy's once the camera is out among the
+ * stars: switched where the Solar System has faded, the camera kept where it is.
+ */
+function reframeOrbit() {
+  if (len(orbit.focus) > 1e-9) return;
+  const want = orbit.dist < SOLAR_GONE_AU * AU ? ECL_FRAME : galFrame;
+  if (orbit.frame === want) return;
+  const pose = orbitPose(orbit.frame, orbit);
+  orbit = { ...orbitOfView(want, pose.eye, pose.F, orbit.dist), frame: want, dwarf: -1, nearest: null };
+}
+
+/** Out to the cloud round the Sun, as the neighbourhood's chip goes, the way the camera faces kept. */
+function backToCloud() {
+  flyOrbit({ focus: [0, 0, 0], ...NEAR_VIEW }, { ms: 2600 });
+  orbit.flight.leaving = true;
+}
+
+/**
+ * Fly the orbit to a place and open its card there: it ends going round the
+ * place, on the Sun's side of it and looking out along the line of sight,
+ * near enough that its neighbours spread out round it. A place nearer the
+ * Sun than that is seen from beyond it instead, looking home: from the Sun's
+ * side the Sun itself would stand in front of it.
+ */
+function orbitTo(p, open) {
+  const stop = stopFor(len(p));
+  const out = len(p) > 1e-9 ? norm(p) : cam.F;
+  const look = len(p) < 1.5 * stop ? out.map((c) => -c) : out;
+  const end = orbitOfView(galFrame, add(p, look, -stop), look, stop);
+  flyOrbit({ focus: p, dist: stop, yaw: end.yaw, pitch: end.pitch }, { then: () => { open(stop); wake(); } });
+}
+
+/*
+ * A dwarf close up: the camera comes to STOP_RADII of its radius, as to a
+ * star, where it is a disc a fifth of the view across, and stands a little
+ * off the line from the Sun, so that the Sun is in view beside it. The
+ * sphere is drawn from its type alone (cloud.js): about Jupiter's size, in
+ * the colour and brightness its temperature gives.
+ */
+const DWARF_RPC = DWARF_RADIUS_RSUN * R_SUN_PC;
+const DWARF_STOP = STOP_RADII * DWARF_RPC;
+const SUN_BESIDE = 25 * Math.PI / 180;
+/** Backed off this many stops from a dwarf, the camera goes back to the cloud. */
+const DWARF_BACK = 4;
+/** The dwarf flown to last: drawn as a sphere while the camera is within this of it, parsecs. */
+const DWARF_SHOWN_PC = 0.01;
+let nearDwarf = -1;
+
+/** Fly to dwarf k and open its card there, the Sun in view on the side away from the card. */
+function flyToDwarf(k) {
+  const p = dwarfAt(k);
+  const across = norm(cross(norm(p), galFrame.pole));
+  const view = (side) => {
+    const { eye, F } = arrivalView(p, DWARF_STOP, SUN_BESIDE, side);
+    return orbitOfView(galFrame, eye, F, DWARF_STOP);
+  };
+  let end = view(across);
+  // The card stands at the right: the Sun goes to the left of the dwarf.
+  const pose = orbitPose(galFrame, { ...end, focus: p });
+  if (dot(norm(sub([0, 0, 0], pose.eye)), cross(pose.F, pose.U)) > 0) end = view(across.map((c) => -c));
+  nearDwarf = k;
+  flyOrbit({ focus: p, dist: DWARF_STOP, yaw: end.yaw, pitch: end.pitch, dwarf: k }, {
+    then: () => {
+      openCard(dwarfEntry(k, DWARF_STOP));
+      wake();
+    },
+  });
+}
+
+/** The dwarf flown to, as the renderer's near-body list takes a sphere; null once the camera is away from it. */
+function dwarfSphere() {
+  if (nearDwarf < 0 || !cloud) return null;
+  const pos = dwarfAt(nearDwarf);
+  if (len(sub(pos, cam.eye)) > DWARF_SHOWN_PC) return null;
+  return { index: -1, pos, rpc: DWARF_RPC, col: dwarfInk(teffOf(cloud.type[nearDwarf]).kelvin) };
+}
+
+/** Beside the dwarf, the keys' pace is set by the distance to its surface, as beside a star. */
+function nearDwarfGap() {
+  if (nearDwarf < 0 || !cloud) return;
+  gap = Math.min(gap, Math.max(len(sub(dwarfAt(nearDwarf), cam.eye)) - DWARF_RPC, 1e-12));
+}
+
+/**
+ * A dwarf's path, ten thousand years each way, as segment ends from the Sun;
+ * null with no proper motion. The line is drawn as the renderer's lines are,
+ * relative to the eye in single precision, which beside the dwarf, a few of
+ * its radii from it, is too coarse for one segment a tenth of a parsec long:
+ * it would miss the dwarf. So it is cut at every power of ten of years, from
+ * ten thousand down to a ten-thousandth, and the segments by the dwarf are short.
+ */
+const PATH_YEARS = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((e) => 10 ** e);
+function dwarfPath(k) {
+  const [pmra, pmdec] = [cloud.pm[k * 2], cloud.pm[k * 2 + 1]];
+  if (!Number.isFinite(pmra) || !Number.isFinite(pmdec)) return null;
+  const p = dwarfAt(k);
+  const v = dwarfVelocity(p, pmra, pmdec, cloud.rv[k]);
+  const years = [...PATH_YEARS.map((y) => -y).reverse(), 0, ...PATH_YEARS];
+  const out = [];
+  for (let i = 0; i + 1 < years.length; i++) out.push(...add(p, v, years[i]), ...add(p, v, years[i + 1]));
+  return Float64Array.from(out);
+}
+
+/** The card's note for a dwarf: drawn from its type, and dim if it is a T or Y; then its source. */
+function dwarfNote(k) {
+  const type = cloud.type[k];
+  return [
+    t(type < 10 ? 'fly.dwarfDrawnStar' : 'fly.dwarfDrawn'), type >= 20 && t('fly.dwarfDim'), t('fly.dwarfNote', { v: cloud.version }),
+  ].filter(Boolean).join(' ');
+}
+
+/** A dwarf as the card takes it: a named place with its row of the sheet. */
+function dwarfEntry(k, stop) {
+  const [name, spt, err] = cloud.rows[k];
+  return { key: `dwarf${k}`, en: name, ru: name, pos: dwarfAt(k), dwarf: { k, spt, err }, stop };
+}
+
+/** The card's rows for a dwarf: its type, and how its distance is known. */
+function dwarfRows({ k, spt, err }) {
+  const basis = BASES[cloud.basis[k]];
+  const e = err == null ? '' : t('fly.dwarfErr', { d: distanceText(err) });
+  const teff = teffOf(cloud.type[k]);
+  return [
+    [t('fly.cardType'), spt],
+    [t('fly.cardTemp'), t(teff.below ? 'fly.dwarfTeffBelow' : 'fly.dwarfTeff', { k: fmt(Math.round(teff.kelvin / 10) * 10, 0) })],
+    [t('fly.cardDistHow'), basis === 'plx' ? t('fly.dwarfPlx', { e }) : t('fly.dwarfEstimated', { band: basis, e })],
+    ...dwarfMotionRow(k),
+  ];
+}
+
+/** The card's row for a dwarf's path: how fast it crosses the sky, and whether its motion along the line of sight is in it. */
+function dwarfMotionRow(k) {
+  const [pmra, pmdec] = [cloud.pm[k * 2], cloud.pm[k * 2 + 1]];
+  if (!Number.isFinite(pmra) || !Number.isFinite(pmdec)) return [];
+  const mu = Math.hypot(pmra, pmdec) / 1000;
+  const words = { mu: fmt(mu, mu < 0.1 ? 3 : 2), y: fmt(DRIFT_YEARS, 0) };
+  const rv = cloud.rv[k];
+  return [[t('fly.driftH'), Number.isFinite(rv)
+    ? t('fly.dwarfPathRv', { ...words, rv: fmt(rv, 1) })
+    : t('fly.dwarfPath', words)]];
+}
+
+/* ---- the Solar System's small bodies, and the galaxies ------------------ */
+
+/*
+ * The other two sets of dots. Round the Sun, the asteroids and comets
+ * SPHEREx has seen (smallbodies.js), each where it was on the day it was
+ * seen; far out past the Milky Way, the galaxies of the 2MASS Redshift
+ * Survey (galaxies.js). Which set is drawn, pointed at and pressed is said
+ * by the camera's distance from the Sun alone, so the wheel crosses the
+ * scales as the chips do; one set at a time answers the pointer.
+ */
+let bodies = null;
+let galaxies = null;
+let galaxiesAsked = false;
+/** Round the Sun: drawn fully out to 250 au, gone by 1,240 au, where the stars take over. */
+const SOLAR_FULL_AU = 250;
+const SOLAR_GONE_AU = 1240;
+const SOLAR_VIEW = { dist: 15 * AU, pitch: 53 * Math.PI / 180, yaw: 0 };
+/** The galaxies fade in from 60 kpc to 600, and answer the pointer past 150. */
+const GALAXIES_PC = [60000, 600000];
+const GALAXIES_PICKED_PC = 150000;
+/** Asked for once the camera is this far out. */
+const GALAXIES_LOAD_PC = 20000;
+/** Past this the Milky Way model is dimmed with distance. */
+const MODEL_DIM_PC = 260000;
+const GALAXY_INK = [0.82, 0.88, 1];
+
+/** The small bodies, loaded after the stars; the Solar System is drawn without them if they fail. */
+async function loadBodies() {
+  try {
+    const info = await fetchData('data/fly/smallbodies.json').then((r) => r.json());
+    const b = readBodies(info);
+    space.setDots('bodies', b);
+    bodies = { ...b, asked: info.asked };
+    sayCounts();
+  } catch { /* the planets alone */ }
+}
+
+/** The galaxies, asked for the first time the camera goes far enough out to need them. */
+async function loadGalaxies() {
+  galaxiesAsked = true;
+  try {
+    const [bin, info] = await Promise.all([
+      fetchData('data/fly/galaxies.bin').then((r) => r.arrayBuffer()),
+      fetchData('data/fly/galaxies.json').then((r) => r.json()),
+    ]);
+    const g = readGalaxies(bin);
+    if (g.count !== info.count) return;
+    const col = new Float32Array(g.count * 4);
+    const size = new Float32Array(g.count);
+    for (let i = 0; i < g.count; i++) {
+      const look = galaxyLook(g.k[i]);
+      col.set([...GALAXY_INK, look.alpha], i * 4);
+      size[i] = look.size;
+    }
+    space.setDots('galaxies', { pos: g.pos, col, size });
+    galaxies = { ...g, ids: info.ids };
+    sayCounts();
+  } catch { /* the Milky Way alone */ }
+}
+
+const bodyAt = (k) => [bodies.pos[k * 3], bodies.pos[k * 3 + 1], bodies.pos[k * 3 + 2]];
+const galaxyAt = (k) => [galaxies.pos[k * 3], galaxies.pos[k * 3 + 1], galaxies.pos[k * 3 + 2]];
+
+/*
+ * Under the dwarfs, faintly, Gaia's stars coloured by BP − RP: within 100 pc
+ * every one the Gaia Catalogue of Nearby Stars places, and beyond, out to
+ * 3.3 kpc, those brighter than G = 10 with a parallax good to a tenth
+ * (tools/build-fly-gaia.mjs). One layer to the eye, one switch in the
+ * legend; on unless it is turned off.
+ */
+let gcns = null;
+let gaiaFar = null;
+let gcnsOn = true;
+/** The far stars' packing unit, parsecs (build-fly-gaia.mjs). */
+const GAIA_SCALE = 0.1;
+/** Its dots' brightness and size: a ground for the dwarfs, not a rival to them. */
+const GCNS_GLOW = 0.13;
+const GCNS_PX = 2;
+/** Out from the Sun between these, parsecs, the 100 pc catalogue gives way to the bright stars alone. */
+const GCNS_FADE_PC = [150, 450];
+/** Out to here, parsecs, the bright stars are drawn at full strength; beyond, as the square root of the distance. */
+const GAIA_EVEN_PC = 250;
+
+async function loadGcns() {
+  try {
+    const buf = await fetchData('data/fly/gcns.bin').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))));
+    const g = readGcns(buf, GCNS_GLOW);
+    space.setDots('gcns', g);
+    gcns = { count: g.count };
+    sayCounts();
+  } catch { /* the dwarfs without the stars round them */ }
+  try {
+    const buf = await fetchData('data/fly/gaia.bin').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))));
+    const g = readGcns(buf, GCNS_GLOW, GAIA_SCALE);
+    space.setDots('gaia', g);
+    gaiaFar = { count: g.count };
+    sayCounts();
+  } catch { /* the nearby stars alone */ }
+}
+
+/**
+ * How strongly the Gaia stars are drawn: as the dwarfs, and gone altogether
+ * by 12 kpc. From out there 770,000 stars would all land on the same few
+ * pixels, each blended over the last, and the frame would wait on them.
+ */
+const gaiaGain = (range) => (gcnsOn ? dwarfLayerGain(range) * (1 - smooth(4000, 12000, range)) : 0);
+
+/** How strongly the small bodies are drawn from here. */
+function bodiesNow() {
+  if (!bodies) return 0;
+  const earth = named.find((x) => x.key === 'earth');
+  const fromEarth = earth ? len(sub(cam.eye, posOf(earth.index))) : Infinity;
+  return bodiesGain(len(cam.eye) / AU, fromEarth / AU);
+}
+
+/** The layers of dots this frame, for the renderer: each with its size and how strongly it is drawn. */
+function dotLayers(range) {
+  if (!galaxiesAsked && range > GALAXIES_LOAD_PC) loadGalaxies();
+  return [
+    { name: 'bodies', px: BODY_PX, gain: bodiesNow() },
+    // The nearby catalogue stops at 100 pc, every star in it however faint:
+    // seen from much further out its edge reads as a white ball with a wall,
+    // a catalogue's limit and not the sky's. Further out, the bright stars
+    // that go on to 3.3 kpc are the even ground.
+    { name: 'gcns', px: GCNS_PX, gain: gaiaGain(range) * (1 - smooth(GCNS_FADE_PC[0], GCNS_FADE_PC[1], range)) },
+    // Seen from far off the bright stars crowd towards the Sun on the screen
+    // and their light piles up into a white core: quieter the further out.
+    { name: 'gaia', px: GCNS_PX, gain: gaiaGain(range) * Math.min(1, Math.sqrt(GAIA_EVEN_PC / range)) },
+    { name: 'dwarfs', px: dwarfPointPx(range), gain: dwarfLayerGain(range), clear: DWARF_CLEAR_PC },
+    { name: 'galaxies', px: 1, gain: smooth(GALAXIES_PC[0], GALAXIES_PC[1], range) },
+  ];
+}
+
+/*
+ * The dot under the pointer, { kind, k }: found on the CPU, at most every
+ * 60 ms, among the one set that answers at this scale (a body within 10
+ * pixels, a dwarf within 9, a galaxy within 8).
+ */
+const HOVER_MS = 60;
+let hoverAt = null;
+let hoverTimer = 0;
+let hoverLast = 0;
+let hovered = null;
+
+function pickDot(px, py) {
+  if (!proj) return null;
+  const b = basis();
+  const sets = [['body', () => bodies.count, bodyAt, 10], ['dwarf', () => cloud.count, dwarfAt, 9], ['galaxy', () => galaxies.count, galaxyAt, 8]];
+  const set = sets.find(([kind]) => pickable(kind));
+  if (!set) return null;
+  const [kind, count, at, radius] = set;
+  const k = nearestOnScreen(count(), (i) => screenOf(at(i), b, proj), px, py, radius);
+  return k >= 0 ? { kind, k } : null;
+}
+
+/** Whether a kind of dot answers the pointer at this scale. */
+function pickable(kind) {
+  if (kind === 'body') return bodiesNow() > 0.3;
+  if (kind === 'dwarf') return bodiesNow() <= 0.3 && cloudShown();
+  return Boolean(galaxies) && len(cam.eye) > GALAXIES_PICKED_PC;
+}
+
+/** Fly to what was pressed: a body or a dwarf with its card on arrival, a galaxy to see it among its neighbours. */
+function goToDot({ kind, k }) {
+  if (kind === 'dwarf') flyToDwarf(k);
+  else if (kind === 'body') flyToBody(k);
+  else flyToGalaxy(k);
+}
+
+function askHover(x, y) {
+  hoverAt = { x, y };
+  if (!hoverTimer) hoverTimer = setTimeout(hover, Math.max(0, HOVER_MS - (performance.now() - hoverLast)));
+}
+
+function hover() {
+  hoverTimer = 0;
+  hoverLast = performance.now();
+  if (pointers.size || !hoverAt) return;
+  const hit = pickDot(hoverAt.x, hoverAt.y);
+  canvas.style.cursor = hit ? 'pointer' : '';
+  showTip(hit);
+  // The dock says what is under the pointer: drawn once more, even at rest.
+  wake();
+}
+
+const sameDot = (a, b) => Boolean(a && b) && a.kind === b.kind && a.k === b.k;
+
+/** What the small card by the pointer says of a dot: [name, fact, note]. */
+function tipWords({ kind, k }) {
+  if (kind === 'dwarf') {
+    const [name, spt] = cloud.rows[k];
+    return [name, t(cloud.basis[k] === 0 ? 'fly.tipFact' : 'fly.tipFactEstimated', { type: spt, d: distanceText(cloud.pc[k]) }), ''];
+  }
+  if (kind === 'body') {
+    const b = bodies.rows[k];
+    return [
+      b.name,
+      t('fly.tipBody', { kind: t(`fly.kind.${b.kind}`), au: fmt(b.sun, 2) }),
+      t('fly.tipSeen', { date: formatDay(dateOfMjd(b.mjd), { year: true }), moved: fmt(b.moved, 0), h: fmt(b.hours, 1) }),
+    ];
+  }
+  const mly = len(galaxyAt(k)) * LY_PER_PC / 1e6;
+  return [`2MASX J${galaxies.ids[k]}`, t('fly.tipGalaxy', { mly: fmt(mly, mly < 100 ? 1 : 0) }), ''];
+}
+
+/** The small card by the pointer, for a dot or none. */
+function showTip(hit) {
+  const tip = $('cloud-tip');
+  if (!hit) {
+    hovered = null;
+    setHidden(tip, true);
+    return;
+  }
+  if (!sameDot(hit, hovered)) {
+    hovered = hit;
+    const [name, fact, note] = tipWords(hit);
+    setText($('cloud-tip-name'), name);
+    setText($('cloud-tip-fact'), fact);
+    setText($('cloud-tip-note'), note);
+    setHidden($('cloud-tip-note'), !note);
+  }
+  setHidden(tip, false);
+  // Right of the pointer and above it, inside the canvas.
+  const w = canvas.clientWidth;
+  const x = Math.min(hoverAt.x + 18, w - tip.offsetWidth - 8);
+  const y = Math.max(8, hoverAt.y - 40 - tip.offsetHeight / 2);
+  setPlace(tip, { x: Math.max(8, x), y });
+}
+
+/*
+ * A small body pressed: the camera flies round the ecliptic's pole to it,
+ * stopping where it and its neighbours show, and the clock is set to the day
+ * SPHEREx saw it, so the Earth and Jupiter stand where they were then; it
+ * goes back to now when the card is put away.
+ */
+function flyToBody(k) {
+  const p = bodyAt(k);
+  const b = bodies.rows[k];
+  const stop = stopForBody(b.sun) * AU;
+  flyOrbit({ focus: p, dist: stop, frame: ECL_FRAME, nearest: 0.01 * AU }, {
+    then: () => {
+      openCard({ key: `body${k}`, en: b.name, ru: b.name, pos: p, body: { k }, stop });
+      wake();
+    },
+  });
+}
+
+/** Fly to a galaxy, near enough to see it among its neighbours, and open its card there. */
+function flyToGalaxy(k) {
+  const p = galaxyAt(k);
+  const stop = Math.max(30000, 0.03 * len(p));
+  const name = `2MASX J${galaxies.ids[k]}`;
+  flyOrbit({ focus: p, dist: stop }, {
+    then: () => {
+      openCard({ key: `galaxy${k}`, en: name, ru: name, pos: p, galaxy: { k }, stop });
+      wake();
+    },
+  });
+}
+
+/** The card's rows for a small body: its kind, SPHEREx's visit and how bright it was then. */
+function bodyRows(k) {
+  const b = bodies.rows[k];
+  return [
+    [t('fly.cardKind'), t(`fly.kind.${b.kind}`)],
+    [t('fly.cardSeen'), t('fly.bodySeen', {
+      date: formatDay(dateOfMjd(b.mjd), { year: true }), n: b.n, moved: fmt(b.moved, 0), h: fmt(b.hours, 1), band: b.band,
+    })],
+    ...(b.v == null ? [] : [[t('fly.cardV'), t('fly.bodyV', { v: fmt(b.v, 1) })]]),
+  ];
+}
+
+/**
+ * A small body's card sets the clock to the day SPHEREx saw it. The clock as
+ * it was, the reader's own day, pace and pause, is kept the first time and
+ * given back when the card goes; another body's card moves only the day.
+ */
+let clockHeld = null;
+function holdClock(mjd) {
+  if (!clockHeld) clockHeld = { live: clock.live, playing: clock.playing, rate: clock.rate, at: simMs() };
+  setClock({ live: false, playing: false, at: dateOfMjd(mjd).getTime() });
+}
+function releaseClock() {
+  if (!clockHeld) return;
+  const was = clockHeld;
+  clockHeld = null;
+  setClock(was);
+}
+
+/*
+ * The challenge's targets in the cloud: from out among the dwarfs the named
+ * stars' rings would all sit on the Sun, so the targets are marked by dots
+ * of their own, named once the camera is near enough for the names to part,
+ * or when pointed at. Shown from CLOUD_MARKS_PC[0] out to [1], where the
+ * named stars' own rings and names take over or the cloud is a speck.
+ */
+const CLOUD_MARKS_PC = [40, 450];
+const CLOUD_NAMES_PC = 80;
+let cloudMarks = [];
+
+function buildCloudMarks() {
+  cloudMarks = DESTINATIONS.filter((key) => key !== 'earth').map((key) => named.find((x) => x.key === key)).filter(Boolean)
+    .map((s) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'fly-cloud-mark';
+      el.innerHTML = '<span class="fly-cloud-mark__dot"></span><span class="fly-label__name"></span>';
+      el.addEventListener('click', () => orbitTo(placeOf(s), (stop) => openCard({ ...s, stop })));
+      return { s, el };
+    });
+  $('cloud-marks').replaceChildren(...cloudMarks.map((m) => m.el));
+  nameCloudMarks();
+}
+
+/**
+ * On a phone the legend starts folded: the cloud is the thing to see. Decided
+ * the first time it is shown, not at load: the front page loads this flight
+ * out of sight, where the page has no width and every screen looks narrow.
+ */
+let legendSized = false;
+function sizeLegendOnce() {
+  if (legendSized) return;
+  legendSized = true;
+  $('cloud-legend').open = !matchMedia('(max-width: 640px)').matches;
+}
+
+function nameCloudMarks() {
+  for (const { s, el } of cloudMarks) el.querySelector('.fly-label__name').textContent = nameOf(s);
+}
+
+/*
+ * The legend says what the dots are at the scale the camera is at: the
+ * Solar System's bodies, the neighbourhood's dwarfs, or the Milky Way and
+ * the galaxies; none where there are no dots to read.
+ */
+const swatch = (rgb, extra = '') => `<span class="fly-legend__dot${extra}" style="--dot: rgb(${rgb.map((c) => Math.round(c * 255)).join(' ')})"></span>`;
+const legendItem = (dot, text) => `<li>${dot}<span>${text}</span></li>`;
+
+/** The legend's title, its list and its footnote, for a scale. */
+function legendFor(scale) {
+  if (scale === 'solar') {
+    const counts = {};
+    for (const b of bodies.rows) counts[b.kind] = (counts[b.kind] ?? 0) + 1;
+    return [t('fly.legendSolarH'), [
+      ...Object.keys(KINDS).filter((kind) => counts[kind]).map((kind) => legendItem(swatch(KINDS[kind].ink), t('fly.legendKind', { kind: t(`fly.kind.${kind}`), n: fmt(counts[kind], 0) }))),
+      legendItem('<span class="fly-legend__line"></span>', t('fly.legendOrbits')),
+    ], t('fly.legendSolarFoot', { n: fmt(bodies.count, 0), asked: fmt(bodies.asked, 0) })];
+  }
+  if (scale === 'galaxy') {
+    return [t('fly.legendH'), [
+      legendItem(swatch([0.62, 0.74, 1], ' fly-legend__dot--model'), t('fly.legendModel')),
+      ...(galaxies ? [legendItem(swatch(GALAXY_INK), t('fly.legendGalaxies', { n: fmt(galaxies.count, 0) }))] : []),
+    ], t('fly.legendGalaxyFoot')];
+  }
+  return [t('fly.legendH'), [
+    ...['M', 'L', 'T', 'Y'].map((c) => legendItem(swatch(CLASS_INK[c]), t(`fly.legend${c}`))),
+    legendItem(swatch(CLASS_INK.L, ' fly-legend__dot--estimated'), t('fly.legendEstimated')),
+    legendItem('<span class="fly-legend__dot fly-legend__dot--target"></span>', t('fly.legendTargets')),
+    ...(gcns ? [`<li><button type="button" class="fly-legend__toggle" data-toggle="gcns" aria-pressed="${gcnsOn}">${swatch([1, 0.85, 0.7], ' fly-legend__dot--faint')}<span>${t('fly.legendGcns', { n: fmt(gcns.count, 0) })}${gaiaFar ? `; ${t('fly.legendGaia', { n: fmt(gaiaFar.count, 0) })}` : ''}</span></button></li>`] : []),
+  ], cloud ? t('fly.legendFoot', { n: fmt(cloud.count, 0) }) : ''];
+}
+
+// The legend's one switch: the Gaia stars under the dwarfs, on or off.
+$('cloud-legend-list').addEventListener('click', (e) => {
+  const button = e.target.closest('[data-toggle="gcns"]');
+  if (!button) return;
+  gcnsOn = !gcnsOn;
+  // The pressed state alone: written over, the button would lose the keyboard's focus.
+  button.setAttribute('aria-pressed', String(gcnsOn));
+  wake();
+});
+
+let legendShown = null;
+/** Write the legend for a scale, when the scale or the language changes; `force` writes it again. */
+function writeLegend(scale = legendShown, force = true) {
+  if (!scale || (scale === legendShown && !force)) return;
+  legendShown = scale;
+  const [title, items, foot] = legendFor(scale);
+  setText($('cloud-legend-h'), title);
+  $('cloud-legend-list').innerHTML = items.join('');
+  setText($('cloud-legend-foot'), foot);
+}
+
+/** Which legend the camera's distance from the Sun calls for, or none. */
+function legendScale(range) {
+  if (bodiesNow() > 0.3) return 'solar';
+  if (cloudShown() && range < 1500) return 'near';
+  if (range >= 1500) return 'galaxy';
+  return null;
+}
+
+/** Each frame: the legend for the scale, the targets' marks where they help, the dwarf or body whose card is open ringed. */
+function placeCloud() {
+  const range = len(cam.eye);
+  const focus = card?.s.dwarf || card?.s.body ? screenOf(card.s.pos, basis(), proj) : null;
+  setHidden($('cloud-focus'), !focus);
+  if (focus) setPlace($('cloud-focus'), focus);
+  const scale = legendScale(range);
+  setHidden($('cloud-legend'), !scale);
+  if (scale) {
+    sizeLegendOnce();
+    writeLegend(scale, false);
+  }
+  if (hovered && !pickable(hovered.kind)) showTip(null);
+  const shown = cloudShown() && range < 1500;
+  const marks = shown && !stage?.isOpen() && range > CLOUD_MARKS_PC[0] && range < CLOUD_MARKS_PC[1];
+  setHidden($('cloud-marks'), !marks);
+  if (!marks) return;
+  $('cloud-marks').toggleAttribute('data-named', range < CLOUD_NAMES_PC);
+  const b = basis();
+  for (const { s, el } of cloudMarks) {
+    const at = screenOf(placeOf(s), b, proj);
+    setHidden(el, !at);
+    if (at) setPlace(el, at);
+  }
+}
+
+/** What the hint says: the orbit's controls while in it, the free flight's otherwise. */
+const hintKey = () => {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (orbit) return touch ? 'fly.hintOrbitTouch' : 'fly.hintOrbit';
+  return touch ? 'fly.hintHold' : 'fly.hint';
+};
+
+/** Say once how the orbit is driven, for a few seconds. */
+function tellOrbit() {
+  $('hint').textContent = t(hintKey());
+  requestAnimationFrame(() => { $('hint').dataset.gone = 'false'; });
+  setTimeout(() => { $('hint').dataset.gone = 'true'; }, 7000);
 }
 
 /* ---- language and start ----------------------------------------------- */
@@ -3555,10 +4870,13 @@ function applyLanguage() {
   applyTranslations();
   document.title = t('fly.doc');
   $('lang').textContent = getLanguage() === 'ru' ? 'EN' : 'RU';
-  $('hint').textContent = t(matchMedia('(pointer: coarse)').matches ? 'fly.hintHold' : 'fly.hint');
+  $('hint').textContent = t(hintKey());
   sayLoading();
-  if (named.length) nameLabels();
-  if (starCount) $('source').textContent = t('fly.source', { n: fmt(starCount, 0) }) + (survey ? ` · ${t('sky.fills', { n: CORE_STAR_COUNT })}` : '');
+  if (named.length) {
+    nameLabels();
+    nameCloudMarks();
+  }
+  sayCounts();
   nameGapLabels();
   showClock();
   closePops();
@@ -3572,6 +4890,26 @@ function applyLanguage() {
     else openCard(s, { keep: card.keep });
   }
   wake();
+}
+
+/**
+ * What the flight holds, said again as a layer arrives: the sources and the
+ * legend, nothing else. A layer loading must not close a panel, reopen the
+ * card (and with it the live frame being read) or rebuild the scale switch.
+ */
+function sayCounts() {
+  writeLegend();
+  if (starCount) {
+    $('source').textContent = [
+      t('fly.source', { n: fmt(starCount, 0) }),
+      survey && t('sky.fills', { n: CORE_STAR_COUNT }),
+      cloud && t('fly.sourceDwarfs', { n: fmt(cloud.count, 0), v: cloud.version }),
+      bodies && t('fly.sourceBodies', { n: fmt(bodies.count, 0) }),
+      gcns && t('fly.sourceGcns', { n: fmt(gcns.count, 0) }),
+      gaiaFar && t('fly.sourceGaia', { n: fmt(gaiaFar.count, 0) }),
+      t('fly.sourceGalaxies'),
+    ].filter(Boolean).join(' · ');
+  }
 }
 $('lang').addEventListener('click', () => {
   setLanguage(getLanguage() === 'en' ? 'ru' : 'en');
@@ -3594,6 +4932,7 @@ if (!space) {
   $('nogl').hidden = false;
 } else {
   stars = data.stars;
+  buildGalaxy();
   sunIndex = data.sun;
   named = data.named;
   // Out from the Earth's sky, the camera is where the Earth is: three Earth
@@ -3608,19 +4947,29 @@ if (!space) {
     }
   }
   starCount = data.count;
+  stage = createStage(canvas);
   buildLabels();
+  buildCloudMarks();
   buildReach();
-  if (pendingLook?.mark) showMark(pendingLook.ra, pendingLook.dec, pendingLook.mark);
+  if (pendingLook?.scale) goScale(pendingLook.scale);
+  else if (pendingLook?.mark) showMark(pendingLook.ra, pendingLook.dec, pendingLook.mark);
   else if (pendingLook) lookFromEarth(pendingLook.ra, pendingLook.dec);
   loadSystems().finally(loaded('planets'));
   loadFamily();
+  loadFieldThumbs();
   loadMotion();
+  loadDwarfs();
+  loadBodies();
+  loadGcns();
   applyLanguage();
   setTimeout(() => { $('hint').dataset.gone = 'true'; }, 9000);
   moveBodies();
   scanBodies();
   // Whatever changes the canvas's size changes what is drawn on it.
-  new ResizeObserver(wake).observe(canvas);
+  new ResizeObserver(() => {
+    fitStage();
+    wake();
+  }).observe(canvas);
   wake();
 }
 

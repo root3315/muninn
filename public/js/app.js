@@ -4892,6 +4892,45 @@ function showCube(hit) {
  * all-sky cube stands in; a failure is asked again a little later, and a real
  * frame that comes in then takes the cube's place.
  */
+/**
+ * The card's line on the archive while a frame is read for it: what is being
+ * done, how long it has taken so far, and a bar for how far along it is. The
+ * seconds count up while it works, so a slow archive is seen being slow.
+ */
+function liveProgress(where, mine) {
+  const row = cardFact(t('card.live'), '');
+  const dd = row.querySelector('dd');
+  const bar = document.createElement('i');
+  bar.className = 'gate-card__bar';
+  row.classList.add('gate-card__live');
+  row.append(bar);
+  where.before(row);
+  const t0 = performance.now();
+  let words = { key: 'card.liveAsk', vars: {} };
+  const write = () => {
+    dd.textContent = t(words.key, { ...words.vars, s: fmt((performance.now() - t0) / 1000, 1) });
+  };
+  const tick = setInterval(() => {
+    if (!mine()) { clearInterval(tick); return; }
+    write();
+  }, 200);
+  write();
+  return {
+    /** Say a step; `share` is how far along, 0 to 1. */
+    say(key, vars = {}, share = 0) {
+      words = { key, vars };
+      bar.style.setProperty('--p', String(share));
+      write();
+    },
+    /** The last word: the clock stops on it. */
+    end(key, vars = {}, share = 1) {
+      this.say(key, vars, share);
+      clearInterval(tick);
+      row.dataset.done = 'true';
+    },
+  };
+}
+
 async function previewLive(hit, where) {
   const card = $('gate-card');
   const frame = $('gate-card-frame');
@@ -4913,16 +4952,20 @@ async function previewLive(hit, where) {
 
   const slow = setTimeout(() => { if (mine() && frame.dataset.live !== 'shown') showCube(hit); }, CUBE_AFTER_MS);
   const counted = { visits: false };
+  const progress = liveProgress(where, mine);
   try {
     for (let attempt = 0; ; attempt++) {
-      const outcome = await readLiveFrame(hit, where, ctrl.signal, mine, counted);
+      const outcome = await readLiveFrame(hit, where, ctrl.signal, mine, counted, progress);
       if (!mine() || outcome === 'shown') return;
       if (!showCube(hit)) {
         // No WebGL for the cube: the card says what the archive did instead.
         frame.dataset.live = outcome;
         $('gate-card-tag').textContent = t(outcome === 'failed' ? 'card.liveFailed' : 'card.noFrames');
       }
-      if (outcome === 'none' || attempt >= LIVE_RETRY_MS.length) return;
+      if (outcome === 'none' || attempt >= LIVE_RETRY_MS.length) {
+        progress.end(outcome === 'failed' ? 'card.liveFailed' : 'card.noFrames', {}, 0);
+        return;
+      }
       await pause(LIVE_RETRY_MS[attempt], ctrl.signal);
     }
   } catch {
@@ -4937,7 +4980,7 @@ async function previewLive(hit, where) {
  * place) or 'failed' (the network's doing, not the sky's). While the cube
  * stands in, the steps are not said over its caption.
  */
-async function readLiveFrame(hit, where, signal, mine, counted) {
+async function readLiveFrame(hit, where, signal, mine, counted, progress) {
   const frame = $('gate-card-frame');
   const canvas = $('gate-card-live');
   const tag = $('gate-card-tag');
@@ -4947,6 +4990,7 @@ async function readLiveFrame(hit, where, signal, mine, counted) {
     tag.textContent = words;
   };
   try {
+    progress.say('card.liveAsk', {}, 0.08);
     const { frames } = await searchFrames({ ra: hit.ra, dec: hit.dec }, { signal });
     if (!mine()) return 'none';
     const visits = groupVisits(frames, { ra: hit.ra, dec: hit.dec, band: 'D2' });
@@ -4960,7 +5004,8 @@ async function readLiveFrame(hit, where, signal, mine, counted) {
     const grid = new TangentGrid(hit.ra, hit.dec, CARD_FOV_DEG, CARD_PX, CARD_PX);
     const tried = visits.slice(0, 4);
     let failed = 0;
-    for (const visit of tried) {
+    for (const [k, visit] of tried.entries()) {
+      progress.say('card.liveRead', { n: visits.length, k: k + 1, m: tried.length }, 0.35 + (0.6 * k) / tried.length);
       const stamp = await loadStamp(toS3(visit.url), grid, { signal, minCoverage: 0.9 })
         .catch(() => { failed += 1; return null; });
       if (!mine()) return 'none';
@@ -4979,6 +5024,7 @@ async function readLiveFrame(hit, where, signal, mine, counted) {
       frame.dataset.live = 'shown';
       frame.dataset.ready = 'true';
       tag.textContent = `D2 · ${fmtDate(visit.iso).replace(/\s*г\.?$/, '')}`;
+      progress.end('card.liveDone', { n: visits.length });
       return 'shown';
     }
     return failed === tried.length ? 'failed' : 'none';
@@ -5188,7 +5234,7 @@ function showSkyCredit() {
   const skyCredit = [
     state.skyLayers.stars && t('credit.stars'), state.skyLayers.deep && t('credit.deep'),
     t(gate?.survey ? 'gate.surveyed' : 'gate.modelled'),
-    gate?.surveyCube && t('sky.fills', { n: CORE_STAR_COUNT }),
+    gate?.cube && gate?.surveyCube && t('sky.fills', { n: CORE_STAR_COUNT }),
   ].filter(Boolean).join(' · ');
   $('credit').textContent = [t('foot.short'), skyCredit].filter(Boolean).join(String.fromCharCode(10));
 }
@@ -5211,26 +5257,47 @@ wireWorld({
 
 /** Where the sky grid's switch is kept between visits. */
 const GRID_KEY = 'muninn.skyGrid';
+/** Where the SPHEREx-sky switch is kept between visits. */
+const CUBE_KEY = 'muninn.skyCube';
+
+/** A remembered on/off switch on the sky: its button shows the state, `apply` acts on it. */
+function wireSwitch(button, key, apply) {
+  let on = false;
+  try { on = localStorage.getItem(key) === '1'; } catch { /* private window */ }
+  const set = (value) => {
+    on = Boolean(apply(value));
+    button.setAttribute('aria-pressed', String(on));
+  };
+  set(on);
+  button.addEventListener('click', () => {
+    set(!on);
+    try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* private window */ }
+  });
+}
 
 /**
- * The sky's two pills: "Explore in 3D", the way out into space from where the
+ * The sky's pills: "Explore in 3D", the way out into space from where the
  * sky faces (the flight puts its way back on the same spot), and the sky grid,
  * off until asked for and remembered.
  */
 function wireSkyKeys() {
   $('gate-3d').addEventListener('click', () => openWorld('fly', gateLook(), getLanguage()));
-  const button = $('gate-grid');
-  let on = false;
-  try { on = localStorage.getItem(GRID_KEY) === '1'; } catch { /* private window */ }
-  const set = (value) => {
-    on = value;
-    button.setAttribute('aria-pressed', String(on));
-    gate.setGrid(on);
-  };
-  set(on);
-  button.addEventListener('click', () => {
-    set(!on);
-    try { localStorage.setItem(GRID_KEY, on ? '1' : '0'); } catch { /* private window */ }
+  // From "How to read this": put the sheet away and go straight into the cloud.
+  $('read-space-go').addEventListener('click', () => {
+    $('about-close').click();
+    openWorld('fly', { ...gateLook(), scale: 'near' }, getLanguage());
+  });
+  for (const b of $('gate-scales').querySelectorAll('[data-scale]')) {
+    b.addEventListener('click', () => openWorld('fly', { ...gateLook(), scale: b.dataset.scale }, getLanguage()));
+  }
+  wireSwitch($('gate-grid'), GRID_KEY, (on) => { gate.setGrid(on); return on; });
+  // Off, the catalogue's stars over the Milky Way picture; on, SPHEREx's own
+  // all-sky cube. A browser without WebGL 2 keeps the stars.
+  const cube = $('gate-cube');
+  wireSwitch(cube, CUBE_KEY, (on) => {
+    const now = gate.setCube(on);
+    showSkyCredit();
+    return now;
   });
 }
 

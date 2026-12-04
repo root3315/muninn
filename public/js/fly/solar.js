@@ -39,7 +39,7 @@ export const BODIES = [
 ];
 
 /** J2000 ecliptic to ICRS (equatorial) axes. */
-const toEquatorial = ([x, y, z]) => [x, y * Math.cos(OBLIQUITY) - z * Math.sin(OBLIQUITY), y * Math.sin(OBLIQUITY) + z * Math.cos(OBLIQUITY)];
+export const toEquatorial = ([x, y, z]) => [x, y * Math.cos(OBLIQUITY) - z * Math.sin(OBLIQUITY), y * Math.sin(OBLIQUITY) + z * Math.cos(OBLIQUITY)];
 
 /*
  * The Moon's periodic terms, Meeus, "Astronomical Algorithms" (2nd ed.,

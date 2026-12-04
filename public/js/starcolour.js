@@ -7,12 +7,16 @@
  * Star colour from colour index.
  *
  * B−V to effective temperature by Ballesteros (2012), then temperature to a
- * screen colour by the usual blackbody approximation. A B star comes out blue
+ * screen colour by the usual blackbody approximation (kelvinColour). A B star comes out blue
  * and Betelgeuse comes out orange because that is what they are.
  */
 export function starColour(bv) {
-  const t = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));
-  const k = Math.max(1000, Math.min(40000, t)) / 100;
+  return kelvinColour(4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62)));
+}
+
+/** A blackbody's screen colour, [r, g, b] in 0–255, from its temperature in kelvin. */
+export function kelvinColour(kelvin) {
+  const k = Math.max(1000, Math.min(40000, kelvin)) / 100;
   let r;
   let g;
   let b;

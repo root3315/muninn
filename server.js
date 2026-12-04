@@ -89,9 +89,11 @@ const SEARCH_ATTEMPT_MS = envMs('MUNINN_ATTEMPT_MS', 100_000);
 /**
  * How long the SIA may keep a visitor waiting before the own index answers in
  * its place (the SIA keeps going behind, and its list is kept for the next
- * ask), and, with no own index, before IRSA's TAP is asked as well.
+ * ask), and, with no own index, before IRSA's TAP is asked as well. Under a
+ * second: the SIA takes 3 to 15 s for a place it has not been asked about,
+ * and the own index holds every frame it would list, to the day it was built.
  */
-const INDEX_AFTER_MS = envMs('MUNINN_INDEX_AFTER_MS', 15_000);
+const INDEX_AFTER_MS = envMs('MUNINN_INDEX_AFTER_MS', 800);
 const TAP_AFTER_MS = envMs('MUNINN_TAP_AFTER_MS', 40_000);
 /** IRSA's ObsCore cone takes 35–50 s; past this it is not coming in time for the page. */
 const TAP_SEARCH_MS = envMs('MUNINN_TAP_SEARCH_MS', 100_000);

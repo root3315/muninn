@@ -104,7 +104,7 @@
   transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
 }
 .fly-card__close:hover { background: var(--color-paper-3); color: var(--color-ink); }
-.fly-card__title { margin: 0; padding-inline-end: var(--hit); font-family: var(--font-display); font-weight: 500; font-size: var(--text-lg); line-height: 1.15; }
+.fly-card__title { margin: 0; padding-inline-end: var(--hit); overflow-wrap: anywhere; font-family: var(--font-display); font-weight: 500; font-size: var(--text-lg); line-height: 1.15; }
 .fly-card__note { margin: 0; font-size: var(--text-xs); color: var(--color-neutral); }
 .fly-card__note:empty { display: none; }
 .fly-card__rows { margin: 0; display: grid; gap: var(--space-3xs); }
@@ -293,3 +293,196 @@
 /* What is still loading, in the middle of the dark screen, until it is in. */
 .fly-loading { inset-block-end: auto; inset-block-start: 46%; }
 .fly-loading[hidden] { display: none; }
+
+/* The Milky Way from outside: two names and the rings' lengths. */
+.fly-gal { transition: opacity var(--dur-short, 160ms) var(--ease-out, ease-out); }
+.fly-gal[hidden] { display: none; }
+.fly-gal__tag {
+  position: absolute; inset-block-start: 0; inset-inline-start: 0;
+  margin: -0.65em 0 0 14px;
+  font-size: var(--text-xs); color: var(--color-ink); white-space: nowrap; text-shadow: var(--shade-text, 0 1px 3px #000);
+}
+.fly-gal__tag[hidden] { display: none; }
+/* The Sun's name stands up and to the right of it, off the bright middle of
+   the cloud, on a ground of its own, joined to the Sun by a short leader. */
+.fly-gal__tag--sun { margin: 0; font-weight: 600; color: var(--color-accent); }
+.fly-gal__tag--sun > span {
+  position: absolute; inset-inline-start: 30px; inset-block-end: 30px;
+  padding: 1px var(--space-xs); border-radius: var(--radius-round); background: var(--gate-veil-deep); text-shadow: none;
+}
+.fly-gal__tag--sun::after {
+  content: ''; position: absolute; inset-inline-start: 4px; inset-block-start: -4px;
+  inline-size: 36px; block-size: 1px; background: var(--color-accent); opacity: 0.7;
+  transform: rotate(-45deg); transform-origin: 0 50%;
+}
+.fly-gal__tag--sun::before {
+  content: ''; position: absolute; inset-inline-start: -5px; inset-block-start: -5px;
+  inline-size: 10px; block-size: 10px; border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+.fly-gal__tag--ring { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
+.fly-gal__note { inset-block-end: calc(var(--dock-space, 12rem) + var(--space-sm) + 2.25rem); }
+.fly-labels[data-far] { visibility: hidden; }
+
+/* The dwarfs' cloud. The challenge's targets: a filled dot in the targets'
+   colour with a faint rim, named when near enough or pointed at; the dot
+   answers a press over twenty pixels round it. */
+.fly-cloud-mark {
+  position: absolute; inset-inline-start: 0; inset-block-start: 0;
+  display: flex; align-items: center; gap: var(--space-2xs);
+  padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--color-ink); font: inherit; font-size: var(--text-xs); white-space: nowrap;
+  pointer-events: auto; will-change: transform;
+}
+.fly-cloud-mark[hidden] { display: none; }
+.fly-cloud-mark__dot {
+  position: relative; flex: none; inline-size: 8px; block-size: 8px; margin: -4px 0 0 -4px;
+  border-radius: 50%; background: var(--color-counter); box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.25);
+}
+.fly-cloud-mark__dot::before { content: ''; position: absolute; inset: -6px; }
+.fly-cloud-mark .fly-label__name { display: none; margin-block-start: -4px; }
+#cloud-marks[data-named] .fly-label__name,
+.fly-cloud-mark:hover .fly-label__name,
+.fly-cloud-mark:focus-visible .fly-label__name { display: inline; }
+.fly-cloud-mark:hover .fly-label__name { color: var(--color-counter); }
+
+/* What the dots are: top left, clear of the card at the right; folded on a phone. */
+.fly-legend {
+  position: absolute; inset-inline-start: var(--edge); inset-block-start: var(--edge);
+  max-inline-size: min(18rem, calc(100% - 2 * var(--edge)));
+  padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-lg);
+  background: var(--gate-veil-deep);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: var(--text-xs); color: var(--color-muted);
+}
+.fly-legend[hidden] { display: none; }
+.fly-legend summary { cursor: pointer; color: var(--color-ink); font-weight: 600; }
+.fly-legend__list { margin: var(--space-xs) 0 0; padding: 0; list-style: none; display: grid; gap: var(--space-3xs); }
+.fly-legend__list li { display: flex; align-items: center; gap: var(--space-xs); line-height: 1.35; }
+.fly-legend__dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dot); }
+.fly-legend__dot--estimated { opacity: 0.6; }
+/* The Milky Way's model: its points are a shape, not stars, so its swatch is hollow. */
+.fly-legend__dot--model { background: none; box-shadow: inset 0 0 0 1.5px var(--dot); }
+/* The planets' orbits: a short stroke in their colour. */
+.fly-legend__line { flex: none; inline-size: 14px; block-size: 0; border-block-start: 1.5px solid var(--color-accent); opacity: 0.8; }
+.fly-legend__dot--target { background: var(--color-counter); box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.25); }
+.fly-legend__foot { margin: var(--space-xs) 0 0; font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
+
+/* The dwarf under the pointer: its name, type and distance, and what a press does. */
+.fly-tip {
+  position: absolute; inset-inline-start: 0; inset-block-start: 0; z-index: 2;
+  display: grid; gap: var(--space-3xs); max-inline-size: 16rem;
+  padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-md);
+  background: var(--gate-veil-deep); box-shadow: inset 0 0 0 1px var(--color-rule);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  pointer-events: none; will-change: transform;
+}
+.fly-tip[hidden] { display: none; }
+.fly-tip__name { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
+.fly-tip__fact { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
+.fly-tip__note { font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
+.fly-tip__note[hidden] { display: none; }
+.fly-tip__go { font-size: var(--text-2xs); color: var(--color-accent); }
+.fly-labels[data-solar] .fly-label:not(.fly-label--planet) { visibility: hidden; }
+
+/* The card's head: what kind of thing it is, its place on the sky, a line on what it is. */
+.fly-card__badge {
+  justify-self: start; padding: 2px var(--space-xs); border-radius: var(--radius-round);
+  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent-dim);
+}
+.fly-card__badge[data-tone="target"] { color: var(--color-counter); box-shadow: inset 0 0 0 1px var(--color-counter-dim); }
+.fly-card__badge[hidden], .fly-card__coords[hidden], .fly-card__blurb[hidden] { display: none; }
+.fly-card__coords { margin: calc(-1 * var(--space-2xs)) 0 0; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-muted); }
+.fly-card__blurb { margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--color-ink); }
+/* The ways out are the card's first actions. */
+.fly-card__acts .as-open { text-decoration: none; }
+
+/* The arrival stage: the place's SPHEREx frame and the body's portrait,
+   squares in the free part of the view, faded in together. */
+.fly-stage { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.5s var(--ease-out, ease-out); }
+.fly-stage[data-on] { opacity: 1; }
+.fly-stage[hidden] { display: none; }
+.fly-stage__sq { position: absolute; inset-inline-start: 0; inset-block-start: 0; margin: 0; will-change: transform; }
+.fly-stage__sq[hidden] { display: none; }
+.fly-stage__pic {
+  position: relative; aspect-ratio: 1; background: var(--color-well);
+  outline: 1px solid var(--color-accent-dim); outline-offset: 6px;
+}
+.fly-stage__pic img, .fly-stage__pic canvas {
+  position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; object-fit: cover; image-rendering: pixelated;
+}
+.fly-stage__pic img[hidden] { display: none; }
+#stage-frame:not([data-state="shown"]) canvas { visibility: hidden; }
+/* While it is read, or where nothing covers the place: a dashed square saying so above it. */
+#stage-frame:not([data-state="shown"]) .fly-stage__pic { outline-style: dashed; outline-color: var(--color-rule-strong); }
+/* The marks round the place: four orange corners, their middles left open. */
+.fly-stage__reticle {
+  position: absolute; inset-inline-start: 50%; inset-block-start: 50%;
+  inline-size: 44px; block-size: 44px; margin: -22px 0 0 -22px;
+  --c: var(--color-counter);
+  background:
+    linear-gradient(var(--c), var(--c)) left top / 12px 2px, linear-gradient(var(--c), var(--c)) left top / 2px 12px,
+    linear-gradient(var(--c), var(--c)) right top / 12px 2px, linear-gradient(var(--c), var(--c)) right top / 2px 12px,
+    linear-gradient(var(--c), var(--c)) left bottom / 12px 2px, linear-gradient(var(--c), var(--c)) left bottom / 2px 12px,
+    linear-gradient(var(--c), var(--c)) right bottom / 12px 2px, linear-gradient(var(--c), var(--c)) right bottom / 2px 12px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 2px oklch(0% 0 0 / 0.8));
+}
+#stage-frame:not([data-state="shown"]) .fly-stage__reticle { display: none; }
+.fly-stage__top {
+  margin-block-end: var(--space-sm); font-family: var(--font-mono); font-size: var(--text-2xs); line-height: 1.4; color: var(--color-ink);
+  text-shadow: var(--shade-text);
+}
+.fly-stage__foot { margin: var(--space-sm) 0 0; font-size: var(--text-2xs); line-height: 1.4; color: var(--color-muted); text-shadow: var(--shade-text); }
+/* The portrait's caption stands above its square, as the frame's label does. */
+.fly-stage__cap { display: grid; gap: 1px; margin-block-end: var(--space-xs); text-shadow: var(--shade-text); }
+.fly-stage__title { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
+.fly-stage__honesty { font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-counter); }
+.fly-stage__numbers { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
+.fly-stage__numbers:empty { display: none; }
+.fly-stage__canvas { display: block; inline-size: 100%; aspect-ratio: 1; }
+
+/* The dock's head: the four scales as one segmented switch, the one the
+   camera is at filled; beside it, where the camera is in words. */
+.fly-dock__head { justify-content: space-between; }
+.fly-modes {
+  display: inline-flex; flex: none; gap: 2px; padding: 3px;
+  border-radius: var(--radius-round); background: var(--color-paper-2); box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+.fly-mode {
+  padding: var(--space-2xs) var(--space-md); border: 0; border-radius: var(--radius-round); cursor: pointer;
+  background: none; color: var(--color-muted); font: inherit; font-size: var(--text-sm); white-space: nowrap;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+.fly-mode:hover { color: var(--color-ink); background: var(--color-paper-3); }
+.fly-mode[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); font-weight: 600; }
+.fly-mode:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.fly-status {
+  flex: 1 1 0; min-inline-size: 0; margin: 0; text-align: end; font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* The legend's switch: a row that reads as a row, pressed when its layer is drawn. */
+.fly-legend__toggle {
+  display: flex; align-items: center; gap: var(--space-xs); inline-size: 100%; padding: 0; border: 0;
+  background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.fly-legend__toggle[aria-pressed="false"] { opacity: 0.45; }
+.fly-legend__toggle[aria-pressed="false"] span:last-child { text-decoration: line-through; }
+.fly-legend__dot--faint { opacity: 0.55; }
+/* While the stage is up the legend steps aside: the frame and the portrait are what is read. */
+#sky[data-stage] .fly-legend, #sky[data-stage] .fly-gal, #sky[data-stage] #cloud-focus { visibility: hidden; }
+
+@media (max-width: 1100px) {
+  .fly-mode { padding-inline: var(--space-sm); }
+}
+@media (max-width: 640px) {
+  /* A phone: the switch across the whole width, the words under it. */
+  .fly-dock__head { flex-wrap: wrap; row-gap: var(--space-3xs); }
+  .fly-modes { flex: 1 1 100%; }
+  .fly-mode { flex: 1 1 0; padding-inline: var(--space-2xs); font-size: var(--text-2xs); }
+  .fly-status { flex: 1 1 100%; text-align: start; font-size: var(--text-2xs); }
+}
+
+/* A name stepping aside for a nearer one fades rather than blinks, and keeps its place meanwhile. */
+.fly-label[data-off] { opacity: 0; pointer-events: none; }

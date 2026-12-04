@@ -112,12 +112,25 @@
   <!-- The way out into space, from where the sky faces. The flight puts its
        way back on the same spot, so the two read as one control. The keys
        (W A S D, the arrows) and a pinch out past the widest still do it. -->
-  <button type="button" class="way-3d" id="gate-3d" data-i18n-title="gate.explore3dWhen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)"/></svg>
-    <span data-i18n="gate.explore3d"></span>
-  </button>
+  <div class="way-row" id="gate-scales">
+    <button type="button" class="way-3d" id="gate-3d" data-i18n-title="gate.explore3dWhen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)"/></svg>
+      <span data-i18n="gate.explore3d"></span>
+    </button>
+    <!-- The same flight, straight into the cloud of dwarfs round the Sun. -->
+    <button type="button" class="way-3d" data-scale="near" data-i18n-title="fly.scale.nearWhen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9.5"/></svg>
+      <span data-i18n="fly.scale.near"></span>
+    </button>
+  </div>
   <!-- The sky's HEALPix cells, the tiles the all-sky cube is served in:
        faint lines that never take a press from a star or a target. -->
+  <!-- SPHEREx's own all-sky cube behind the markers, in place of the
+       catalogue's stars over the Milky Way picture. Off until asked for. -->
+  <button type="button" class="gate__grid gate__cube" id="gate-cube" aria-pressed="false" data-i18n-title="gate.cubeWhen">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8c2-1.6 9-1.6 11 0"/></svg>
+    <span data-i18n="gate.cube"></span>
+  </button>
   <button type="button" class="gate__grid" id="gate-grid" aria-pressed="false" data-i18n-title="gate.gridWhen">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM8 2.5v11M2.5 8h11"/></svg>
     <span data-i18n="gate.grid"></span>
@@ -1018,6 +1031,20 @@
           <p class="read__n num">16</p>
           <h3 class="read__h" data-i18n="about.bytesH"></h3>
           <p data-i18n="about.bytesP"></p>
+        </div>
+      </li>
+
+      <li class="read__step" id="read-space">
+        <figure class="read__art art-space">
+          <!-- The 3-D flight's cloud of dwarfs turning once: real frames of it, not a drawing. -->
+          <img class="art__img art-space__img" src="img/talk/read-cloud.webp" width="432" height="270" alt="" decoding="async" loading="lazy">
+          <p class="art__tags num"><span class="art__tag" data-i18n="about.spaceTag"></span></p>
+        </figure>
+        <div class="read__text">
+          <p class="read__n num">17</p>
+          <h3 class="read__h" data-i18n="about.spaceH"></h3>
+          <p data-i18n="about.spaceP"></p>
+          <p><button type="button" class="btn btn--primary" id="read-space-go" data-i18n="about.spaceGo"></button></p>
         </div>
       </li>
     </ol>
