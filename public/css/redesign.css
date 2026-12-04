@@ -2072,6 +2072,8 @@ body { font-size: var(--text-base); line-height: 1.5; }
 .gate__grid:hover { color: var(--color-ink); background: var(--gate-chip); }
 .gate__grid[aria-pressed="true"] { color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
 .gate__grid:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* The SPHEREx-sky switch stands under the grid's, one pill lower. */
+.gate__cube { inset-block-start: calc(var(--gutter) + env(safe-area-inset-top, 0px) + var(--hit) + var(--space-2xs)); }
 /* On a phone the bar has the top corners: the switch sits at the foot of the sky, right. */
 @media (max-width: 48rem) and (min-height: 30.0625rem) {
   .gate__grid {
@@ -2079,11 +2081,13 @@ body { font-size: var(--text-base); line-height: 1.5; }
     inset-block-end: calc(var(--gate-dock, 12rem) + var(--space-sm));
     inset-inline-end: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
   }
+  .gate__cube { inset-block-end: calc(var(--gate-dock, 12rem) + var(--space-sm) + var(--hit) + var(--space-2xs)); }
   /* The name of what a finger is on steps under the pill at the top of the sky. */
   .gate__pin, .gate__pin[data-flip="true"] { inset-block-start: calc(var(--gate-bar) + var(--space-sm) + 3rem); }
 }
 @media (max-height: 30rem) and (orientation: landscape) and (pointer: coarse) {
   .gate__grid { inset-block-start: auto; inset-inline-start: auto; inset-block-end: var(--space-sm); inset-inline-end: var(--space-sm); }
+  .gate__cube { inset-block-end: calc(var(--space-sm) + var(--hit) + var(--space-2xs)); }
 }
 
 /* The note under "How to read this" is gone from the opening sky: the ring

@@ -5188,7 +5188,7 @@ function showSkyCredit() {
   const skyCredit = [
     state.skyLayers.stars && t('credit.stars'), state.skyLayers.deep && t('credit.deep'),
     t(gate?.survey ? 'gate.surveyed' : 'gate.modelled'),
-    gate?.surveyCube && t('sky.fills', { n: CORE_STAR_COUNT }),
+    gate?.cube && gate?.surveyCube && t('sky.fills', { n: CORE_STAR_COUNT }),
   ].filter(Boolean).join(' · ');
   $('credit').textContent = [t('foot.short'), skyCredit].filter(Boolean).join(String.fromCharCode(10));
 }
@@ -5211,26 +5211,39 @@ wireWorld({
 
 /** Where the sky grid's switch is kept between visits. */
 const GRID_KEY = 'muninn.skyGrid';
+/** Where the SPHEREx-sky switch is kept between visits. */
+const CUBE_KEY = 'muninn.skyCube';
+
+/** A remembered on/off switch on the sky: its button shows the state, `apply` acts on it. */
+function wireSwitch(button, key, apply) {
+  let on = false;
+  try { on = localStorage.getItem(key) === '1'; } catch { /* private window */ }
+  const set = (value) => {
+    on = Boolean(apply(value));
+    button.setAttribute('aria-pressed', String(on));
+  };
+  set(on);
+  button.addEventListener('click', () => {
+    set(!on);
+    try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* private window */ }
+  });
+}
 
 /**
- * The sky's two pills: "Explore in 3D", the way out into space from where the
+ * The sky's pills: "Explore in 3D", the way out into space from where the
  * sky faces (the flight puts its way back on the same spot), and the sky grid,
  * off until asked for and remembered.
  */
 function wireSkyKeys() {
   $('gate-3d').addEventListener('click', () => openWorld('fly', gateLook(), getLanguage()));
-  const button = $('gate-grid');
-  let on = false;
-  try { on = localStorage.getItem(GRID_KEY) === '1'; } catch { /* private window */ }
-  const set = (value) => {
-    on = value;
-    button.setAttribute('aria-pressed', String(on));
-    gate.setGrid(on);
-  };
-  set(on);
-  button.addEventListener('click', () => {
-    set(!on);
-    try { localStorage.setItem(GRID_KEY, on ? '1' : '0'); } catch { /* private window */ }
+  wireSwitch($('gate-grid'), GRID_KEY, (on) => { gate.setGrid(on); return on; });
+  // Off, the catalogue's stars over the Milky Way picture; on, SPHEREx's own
+  // all-sky cube. A browser without WebGL 2 keeps the stars.
+  const cube = $('gate-cube');
+  wireSwitch(cube, CUBE_KEY, (on) => {
+    const now = gate.setCube(on);
+    showSkyCredit();
+    return now;
   });
 }
 

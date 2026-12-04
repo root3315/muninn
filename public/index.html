@@ -118,6 +118,12 @@
   </button>
   <!-- The sky's HEALPix cells, the tiles the all-sky cube is served in:
        faint lines that never take a press from a star or a target. -->
+  <!-- SPHEREx's own all-sky cube behind the markers, in place of the
+       catalogue's stars over the Milky Way picture. Off until asked for. -->
+  <button type="button" class="gate__grid gate__cube" id="gate-cube" aria-pressed="false" data-i18n-title="gate.cubeWhen">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8c2-1.6 9-1.6 11 0"/></svg>
+    <span data-i18n="gate.cube"></span>
+  </button>
   <button type="button" class="gate__grid" id="gate-grid" aria-pressed="false" data-i18n-title="gate.gridWhen">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM8 2.5v11M2.5 8h11"/></svg>
     <span data-i18n="gate.grid"></span>

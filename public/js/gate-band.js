@@ -39,7 +39,12 @@ void main() {
   vec3 v = normalize(uF + a * uR + b * uU);
   vec2 uv = vec2(fract(atan(v.y, v.x) / (2.0 * PI) + 1.0), 0.5 - asin(clamp(v.z, -1.0, 1.0)) / PI);
   vec3 model = textureLod(uModel, uv, 0.0).rgb;
-  vec3 survey = textureLod(uSurvey, uv, 0.0).rgb;
+  vec3 raw = textureLod(uSurvey, uv, 0.0).rgb;
+  // The survey's three wavelengths as one brightness, rolled off at the top
+  // and laid in the cool grey of the night sky. The false colour of 0.9, 2.0
+  // and 4.7 µm shouted over the stars; the light itself is what is kept.
+  float light = dot(raw, vec3(0.30, 0.45, 0.25));
+  vec3 survey = (1.0 - exp(-2.2 * light)) * vec3(0.53, 0.58, 0.70);
   // Added onto the night, as the gate's canvas added it.
   outColour = vec4(min(uWell + mix(model, survey, uMix), vec3(1.0)), 1.0);
 }`;
