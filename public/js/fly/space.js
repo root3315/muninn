@@ -387,7 +387,7 @@ void main() {
 
 // The ultracool dwarfs (cloud.js): every dot one size on the screen whatever
 // its distance, so the cloud's depth is read as it turns, not from sizes.
-// A hard core, whitened, in a soft halo of the class's colour: added, as
+// A hard core, a little whitened, in a soft halo of the class's colour: added, as
 // starlight is, so where they crowd they brighten.
 const DWARF_VS = `#version 300 es
 in vec3 aPos;
@@ -422,8 +422,8 @@ void main() {
   float r2 = dot(p, p);
   if (r2 > 1.0) discard;
   float core = 1.0 - smoothstep(0.14, 0.24, r2);
-  float halo = exp(-r2 * 4.0) * 0.4;
-  vec3 c = mix(vCol.rgb, vec3(1.0), 0.45) * core + vCol.rgb * halo;
+  float halo = exp(-r2 * 4.0) * 0.55;
+  vec3 c = mix(vCol.rgb, vec3(1.0), 0.15) * core + vCol.rgb * halo;
   outColour = vec4(c * vCol.a, 0.0);
 }`;
 
