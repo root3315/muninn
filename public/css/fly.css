@@ -375,6 +375,10 @@
 .fly-legend__list li { display: flex; align-items: center; gap: var(--space-xs); line-height: 1.35; }
 .fly-legend__dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dot); }
 .fly-legend__dot--estimated { opacity: 0.6; }
+/* The Milky Way's model: its points are a shape, not stars, so its swatch is hollow. */
+.fly-legend__dot--model { background: none; box-shadow: inset 0 0 0 1.5px var(--dot); }
+/* The planets' orbits: a short stroke in their colour. */
+.fly-legend__line { flex: none; inline-size: 14px; block-size: 0; border-block-start: 1.5px solid var(--color-accent); opacity: 0.8; }
 .fly-legend__dot--target { background: var(--color-counter); box-shadow: 0 0 0 2px oklch(100% 0 0 / 0.25); }
 .fly-legend__foot { margin: var(--space-xs) 0 0; font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
 
@@ -390,4 +394,6 @@
 .fly-tip[hidden] { display: none; }
 .fly-tip__name { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
 .fly-tip__fact { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-muted); }
+.fly-tip__note { font-size: var(--text-2xs); line-height: 1.4; color: var(--color-neutral); }
+.fly-tip__note[hidden] { display: none; }
 .fly-tip__go { font-size: var(--text-2xs); color: var(--color-accent); }
